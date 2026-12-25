@@ -94,8 +94,9 @@ cd_envios:
         move.l  (a0)+,(a5)
 .c1:    dbra    d0,.c0
         clr.w   wQN(a1)
-        tst.w   R_V+v_hecho.w
-        beq.s   .f
+        rts
+; la lista de sprites, que puede salir en el mismo refresco o en el siguiente (si los colores aun no estaban)
+cd_sat: lea     CD_WR,a1
         ; la DMA lee la Word RAM con una palabra de retraso: la primera se escribe a mano
         move.w  #$8f02,(a5)
         move.l  #$94019340,(a5)
@@ -106,9 +107,9 @@ cd_envios:
         move.w  R_V+v_t2.w,(a5)
         move.l  #$40000000|((VSAT&$3fff)<<16)|(VSAT>>14),(a5)
         move.w  wSAT(a1),-4(a5)
-.f:     rts
+        rts
 
-; prepara el encargo: copia la lista del juego a la Word RAM y mira que tapa el fondo, que solo se sabe aqui
+; prepara el encargo: copia a la Word RAM las fichas del juego y lo que haya cambiado del plano A
 cd_sprites:
         addq.w  #1,R_V+v_cuad.w
         tst.b   R_APR.w
@@ -143,45 +144,101 @@ cd_sprites:
 .t0:    move.l  (a0)+,(a1)+
         move.l  (a0)+,(a1)+
 .t1:    dbra    d0,.t0
-        movea.w $ffffe130.w,a5
-        lea     $630(a5),a2
-        lea     wLIS+$630(a4),a3
-        lea     wLIS(a4),a4
-.o:     moveq   #0,d0
-        move.b  (a2)+,d0
-        move.b  d0,(a3)+
-        bmi.s   .fin
-        lsl.w   #4,d0
-        lea     (a5,d0.w),a0
-        lea     (a4,d0.w),a1
-        move.l  (a0),(a1)+
-        beq.s   .o
-        move.w  4(a0),(a1)+
-        moveq   #-$40,d1
-        and.b   9(a0),d1
-        cmpi.b  #-$40,d1
-        beq.s   .alto                   ; delante de todo
-        tst.b   d1
-        bmi.s   .dos
-        cmpi.b  #178,15(a0)
-        beq.s   .mira
-        cmpi.b  #142,15(a0)
-        beq.s   .mira
-.bajo:  moveq   #0,d1
-        bra.s   .pon
-.dos:   move.w  R_V+v_esc.w,d1          ; en la cueva el fondo tiene paredes que tapan
-        beq.s   .mira
-        cmpi.w  #4,d1
-        bne.s   .bajo
-.mira:  bsr.s   tapado
-        bra.s   .pon
-.alto:  move.w  #$8000,d1
-.pon:   move.w  d1,(a1)+
-        move.l  8(a0),(a1)+
-        move.l  12(a0),(a1)+
-        bra.s   .o
-.fin:   lea     $6df(a5),a2
-        lea     $6df(a4),a3
+        ; camara y lo que solo se sabe aqui: bit 0, el rotulo de ronda se ve (fondo vacio); bit 1, la puerta tambien (no hay vinetas)
+        move.l  R_V+v_wx.w,wWX(a4)
+        move.l  R_V+v_wy.w,wWY(a4)
+        moveq   #0,d4
+        moveq   #15,d1
+        and.w   R_V+v_reg+2.w,d1
+        lsl.w   #2,d1
+        lea     R_PTR.w,a1
+        move.l  (a1,d1.w),d1
+        cmpi.l  #pag_cero,d1
+        bne.s   .m0
+        moveq   #1,d4
+.m0:    moveq   #3,d1
+        and.b   R_V+v_mom.w,d1
+        beq.s   .m1
+        subq.w  #3,d1
+        bne.s   .m2
+        moveq   #0,d3
+        bsr     clase
+        tst.w   d0
+        bmi.s   .m2
+.m1:    addq.w  #2,d4
+.m2:    move.w  d4,wMAR(a4)
+        ; lo que ha cambiado del plano A
+        move.l  R_CDFI.w,d4
+        beq.s   .c
+        clr.l   R_CDFI.w
+        lea     R_NOM,a0
+        lea     wNOM(a4),a1
+        moveq   #3,d5
+.f0:    tst.b   d4                      ; de 8 en 8 filas
+        beq.s   .f8
+        moveq   #7,d3
+.f1:    lsr.b   #1,d4
+        bcc.s   .f2
+        moveq   #3,d2
+.f3:    movem.l (a0)+,d0-d1/d6-d7/a2-a3/a5-a6
+        movem.l d0-d1/d6-d7/a2-a3/a5-a6,(a1)
+        lea     32(a1),a1
+        dbra    d2,.f3
+        bra.s   .f4
+.f2:    lea     128(a0),a0
+        lea     128(a1),a1
+.f4:    dbra    d3,.f1
+        bra.s   .f9
+.f8:    lea     1024(a0),a0
+        lea     1024(a1),a1
+.f9:    lsr.l   #8,d4
+        dbra    d5,.f0
+.c:     lea     R_CDCO.w,a2
+        lea     R_NOM,a3
+        lea     wNOM(a4),a5
+        moveq   #1,d5
+.k0:    move.l  (a2)+,d4
+        beq.s   .k9
+        clr.l   -4(a2)
+        moveq   #31,d3
+        move.l  a3,a0
+        move.l  a5,a1
+.k1:    lsr.l   #1,d4
+        bcc.s   .k2
+        moveq   #7,d2
+.k3:    move.w  (a0),(a1)
+        move.w  128(a0),128(a1)
+        move.w  256(a0),256(a1)
+        move.w  384(a0),384(a1)
+        lea     512(a0),a0
+        lea     512(a1),a1
+        dbra    d2,.k3
+        lea     -4096(a0),a0
+        lea     -4096(a1),a1
+.k2:    addq.l  #2,a0
+        addq.l  #2,a1
+        dbra    d3,.k1
+.k9:    lea     64(a3),a3
+        lea     64(a5),a5
+        dbra    d5,.k0
+        ; las fichas, de 48 en 48 octetos
+        move.w  R_CDN.w,d0
+        move.w  d0,wNCR(a4)
+        beq.s   .v
+        movea.l R_CDR.w,a0
+        lea     wCRU(a4),a1
+        move.l  a4,-(sp)
+.l:     move.w  d0,-(sp)
+        movem.l (a0)+,d1-d7/a2-a6
+        movem.l d1-d7/a2-a6,(a1)
+        move.w  (sp)+,d0
+        lea     48(a1),a1
+        subi.w  #48,d0
+        bhi.s   .l
+        movea.l (sp)+,a4
+.v:     movea.w $ffffe130.w,a5          ; y los del VDP de la placa
+        lea     $6df(a5),a2
+        lea     wLIS+$6df(a4),a3
         moveq   #0,d0
         move.b  (a2)+,d0
         move.b  d0,(a3)+
@@ -189,69 +246,15 @@ cd_sprites:
         cmpi.w  #32,d0
         bhi.s   .ya
         moveq   #7,d1
-.k:     move.l  (a2)+,(a3)+
-        dbra    d1,.k
+.kk:    move.l  (a2)+,(a3)+
+        dbra    d1,.kk
         bra.s   .j1
 .j0:    move.l  (a2)+,(a3)+
         move.l  (a2)+,(a3)+
 .j1:    dbra    d0,.j0
 .ya:    move.b  #1,R_V+v_cdj.w
         move.b  #2,$a12003              ; suya
-        rts
-; ficha a0 -> d1: bit 15 delante del fondo, bit 14 no se dibuja. Lo mismo que un_sprite en sprites.s
-tapado: movem.l d0/d2-d5/a1-a2,-(sp)
-        move.w  12(a0),d1
-        cmpi.w  #1855+14,d1
-        bcc     .cero
-        lsl.w   #2,d1
-        lea     d_cuadros,a1
-        move.l  (a1,d1.w),a1
-        move.w  6(a1),d4
-        move.w  8(a1),d5
-        moveq   #0,d1
-        move.b  1(a0),d1
-        bne.s   .y1
-        move.b  (a0),d1
-        sub.w   d5,d1
-.y1:    move.w  d1,R_V+v_t1.w
-        move.w  2(a0),d1
-        andi.w  #$1ff,d1
-        subi.w  #$b8,d1
-        move.w  d1,R_V+v_t2.w
-        tst.b   9(a0)
-        bmi.s   .pared
-        cmpi.b  #178,15(a0)
-        bne.s   .puerta
-        moveq   #-$40,d1
-        and.b   9(a0),d1
-        bne.s   .vin
-        moveq   #15,d1                  ; el rotulo de ronda solo se ve si el fondo esta vacio
-        and.w   R_V+v_reg+2.w,d1
-        lsl.w   #2,d1
-        lea     R_PTR.w,a1
-        move.l  (a1,d1.w),d1
-        cmpi.l  #pag_cero,d1
-        beq.s   .vin
-.no:    move.w  #$4000,d1
-        bra.s   .r
-.puerta:moveq   #3,d1                   ; con vinetas en pantalla no hay puerta
-        and.b   R_V+v_mom.w,d1
-        beq.s   .vin
-        subq.w  #3,d1
-        bne.s   .no
-        moveq   #0,d3
-        bsr     clase
-        tst.w   d0
-        bmi.s   .no
-.vin:   bsr     tapa
-        andi.w  #$7ff,d2
-        bne.s   .no
-.cero:  moveq   #0,d1
-        bra.s   .r
-.pared: bsr     tapa
-        andi.w  #$8000,d1
-        eori.w  #$8000,d1
-.r:     movem.l (sp)+,d0/d2-d5/a1-a2
+        lea     VDPC,a5
         rts
 
 ; ------------------------------------------------------------------ busqueda y carga
@@ -343,7 +346,7 @@ cd_ini: movem.l d0-d7/a0-a6,-(sp)
         dbra    d0,.f
         dbra    d1,.e
         move.b  #2,$a12001
-        bra.s   .no
+        bra     .no
 .marcha:btst    #0,$a12003              ; Word RAM: tablas de los cuadros
         beq.s   .marcha
         lea     d_comun,a0
@@ -365,6 +368,16 @@ cd_ini: movem.l d0-d7/a0-a6,-(sp)
         clr.w   CD_WR+wQN
         clr.l   R_CDT
         clr.w   R_CDO
+        move.l  #R_CDA,d0
+        move.l  d0,R_CDW.w
+        move.l  d0,R_CDPT.w
+        addi.l  #CDTAM,d0
+        move.l  d0,R_CDL.w
+        move.l  #R_CDB,R_CDR.w
+        clr.w   R_CDN.w
+        clr.l   R_CDCO.w
+        clr.l   R_CDCO+4.w
+        move.l  #-1,R_CDFI.w
         move.b  #1,R_V+v_cd.w
 .no:    lea     VDPC,a5
         movem.l (sp)+,d0-d7/a0-a6

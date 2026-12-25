@@ -32,7 +32,10 @@ sprites:
         movea.w $ffffe130.w,a5
         endif
         adda.w  d0,a6
-        lea     $630(a5),a4             ; en la placa el ultimo tapa a los demas; aqui, el primero: se recorre al reves
+        if SUB
+        bsr     elige
+        endif
+.cab:   lea     $630(a5),a4             ; en la placa el ultimo tapa a los demas; aqui, el primero: se recorre al reves
 .cola:  tst.b   (a4)+
         bpl.s   .cola
         subq.l  #1,a4
@@ -54,6 +57,7 @@ sprites:
         lea     (a5,d0.w),a3
         tst.l   (a3)
         beq     .otro
+        if 1-SUB
         ; si la lista no da para todos, se dibujan en cuadros alternos: primero los destellos del baile, luego casi todos
         move.b  R_V+v_apur.w,d1
         beq.s   .dib
@@ -75,6 +79,7 @@ sprites:
         eor.w   d1,d0
         btst    #0,d0
         beq     .otro
+        endif
 .dib:   bsr     un_sprite
         moveq   #80,d0                  ; sitio para los cautivos, que van detras de todos
         cmpi.b  #0,$6df(a5)
@@ -82,11 +87,13 @@ sprites:
         moveq   #72,d0
 .top:   cmp.w   R_V+v_nsp.w,d0
         bhi     .otro
+        if 1-SUB
         cmpi.b  #1,R_V+v_apur.w
         bcs.s   .ap1
         move.b  #120,R_V+v_apur.w
         bra.s   .fin
 .ap1:   move.b  #40,R_V+v_apur.w
+        endif
 .fin:   bsr     sat_vdp
         ; cierra la lista
         move.w  R_V+v_nsp.w,d0
@@ -96,6 +103,203 @@ sprites:
         rts
 .hay:   clr.b   -5(a6)
         rts
+
+        if SUB
+; Solo en el sub-CPU, que tiene tiempo. Si no caben los 80 sprites, escoge quien se queda sin salir en este cuadro, los menos posibles. Primero sombras y llamas en fila (siempre
+; las mismas, para que no parpadeen) y luego los demas por turno rotatorio, salvo Michael y el marcador. a5 = lista. Les borra la ficha
+elige:  movem.l d2-d7/a2-a4/a6,-(sp)
+        suba.l  a6,a6                   ; foco del baile
+        tst.w   R_V+v_foco.w            ; sigue escondido?
+        beq.s   .v
+        subq.w  #1,R_V+v_foco.w
+.v:
+        lea     -200(sp),sp
+        move.l  sp,a2                   ; (ficha, piezas) de los que pueden faltar
+        lea     $630(a5),a4
+        move.w  R_V+v_nsp.w,d7          ; piezas en total, contando los textos
+        tst.b   $6df(a5)
+        beq.s   .a
+        addq.w  #8,d7
+.a:     moveq   #0,d0
+        move.b  (a4)+,d0
+        bmi     .b
+        move.w  d0,d1
+        lsl.w   #4,d1
+        lea     (a5,d1.w),a3
+        tst.l   (a3)
+        beq.s   .a
+        cmpi.b  #28,15(a3)              ; si una vez no cupo, no vuelve hasta el siguiente baile: si no, iria y vendria
+        bne.s   .a0
+        tst.w   R_V+v_foco.w
+        beq.s   .a0
+        clr.l   (a3)
+        move.w  #60,R_V+v_foco.w
+        bra.s   .a
+.a0:    move.w  12(a3),d1
+        cmpi.w  #1855,d1
+        bcc     .a
+        lsl.w   #2,d1
+        lea     W_CUA,a0
+        move.l  (a0,d1.w),a0
+        suba.l  #CUA_INI-W_PIE,a0
+        bsr     cuenta
+        tst.w   d2
+        beq.s   .a
+        add.w   d2,d7
+        cmpi.b  #28,15(a3)
+        bne.s   .a4
+        move.l  a3,a6
+        move.w  d2,R_V+v_fopz.w
+        bra     .a
+.a4:    cmpi.b  #$3f,14(a3)
+        bne.s   .a1
+        move.b  d0,(a2)+
+        move.b  d2,(a2)+
+        bra.s   .a
+.a1:    move.b  15(a3),d1
+        cmpi.b  #8,d1                   ; Michael y el marcador, siempre
+        bcs.s   .a
+        cmpi.b  #194,d1
+        beq.s   .a
+        cmpi.b  #75,d1
+        beq     .a
+        cmpi.b  #76,d1
+        beq     .a
+        cmpi.w  #5,d2                   ; lo grande no falta nunca
+        bcc     .a
+        btst    #0,d0                   ; las llamas en fila: una si y otra no, tambien siempre las mismas
+        beq.s   .a2
+        move.w  12(a3),d1
+        subi.w  #641,d1
+        cmpi.w  #12,d1
+        bcs.s   .a3
+        subi.w  #783-641,d1
+        cmpi.w  #12,d1
+        bcs.s   .a3
+.a2:    ori.b   #$80,d0                 ; de los que se turnan
+.a3:
+        move.b  d0,(a2)+
+        move.b  d2,(a2)+
+        bra     .a
+.b:     subi.w  #79,d7                  ; sobran
+        ble.s   .f
+        move.b  #40,R_V+v_apur.w
+        move.l  sp,a3
+.c:     cmpa.l  a2,a3
+        bcc.s   .d
+        move.b  (a3)+,d0
+        bmi.s   .c1
+        bsr.s   .quita
+        ble.s   .f
+        bra.s   .c
+.c1:    addq.l  #1,a3
+        bra.s   .c
+.d:     move.l  a6,d0                   ; no basta con sombras y llamas: el foco
+        beq.s   .d1
+        clr.l   (a6)
+        move.w  #60,R_V+v_foco.w
+        sub.w   R_V+v_fopz.w,d7
+        ble.s   .f
+.d1:    move.l  a2,d6
+        sub.l   sp,d6                   ; octetos apuntados
+        beq.s   .f
+        move.w  d6,d5
+        lsr.w   #1,d5                   ; vueltas
+        moveq   #0,d4
+        move.b  R_V+v_rota.w,d4
+.e:     cmp.w   d6,d4
+        bcs.s   .e1
+        moveq   #0,d4
+.e1:    lea     (sp,d4.w),a3
+        addq.w  #2,d4
+        move.b  (a3)+,d0
+        bpl.s   .e2
+        andi.b  #$7f,d0
+        bsr.s   .quita
+        ble.s   .e3
+.e2:    subq.w  #1,d5
+        bne.s   .e
+.e3:    move.b  d4,R_V+v_rota.w
+.f:     lea     200(sp),sp
+        movem.l (sp)+,d2-d7/a2-a4/a6
+        rts
+.quita: move.w  d0,d1                   ; fuera la ficha d0, que tiene (a3)+ piezas
+        andi.w  #$7f,d1
+        lsl.w   #4,d1
+        clr.l   (a5,d1.w)
+        moveq   #0,d1
+        move.b  (a3)+,d1
+        sub.w   d1,d7
+        rts
+
+; ficha a3, cuadro a0 -> d2 = piezas que se veran (EMITE). Rompe d1, d3-d6 y a0
+cuenta: move.w  2(a0),d2
+        beq.s   .q
+        move.w  6(a0),d5                ; ancho
+        move.w  8(a0),d6                ; alto
+        moveq   #0,d3
+        move.b  1(a3),d3                ; arriba
+        bne.s   .y
+        move.b  (a3),d3
+        sub.w   d6,d3
+.y:     move.w  2(a3),d4
+        andi.w  #$1ff,d4
+        subi.w  #$b8,d4                 ; izquierda
+        bmi.s   .uno
+        move.w  d4,d1
+        add.w   d5,d1
+        cmpi.w  #320,d1
+        bgt.s   .uno
+        move.w  d3,d1
+        bmi.s   .uno
+        add.w   d6,d1
+        cmpi.w  #224,d1
+        bgt.s   .uno
+.q:     rts
+.uno:   movem.l d0/d7/a1-a2,-(sp)       ; asoma por un borde: de una en una
+        move.w  4(a3),a1                ; volteos
+        move.w  d2,d7
+        subq.w  #1,d7
+        moveq   #0,d2
+        move.w  (a0),d1
+        lsl.w   #3,d1
+        lea     10(a0,d1.w),a0
+        add.w   d3,d6                   ; abajo
+        add.w   d4,d5                   ; derecha
+.p:     move.w  a1,d1
+        move.w  d3,d0
+        add.w   (a0),d0
+        tst.b   d1
+        bpl.s   .p1
+        moveq   #3,d0
+        and.b   4(a0),d0
+        addq.w  #1,d0
+        lsl.w   #3,d0
+        neg.w   d0
+        add.w   d6,d0
+        sub.w   (a0),d0
+.p1:    addi.w  #31,d0
+        cmpi.w  #31+224,d0
+        bcc.s   .p3
+        btst    #8,d1
+        bne.s   .p2
+        move.w  d4,d0
+        add.w   2(a0),d0
+        bra.s   .p4
+.p2:    moveq   #0,d0
+        move.b  5(a0),d0
+        neg.w   d0
+        add.w   d5,d0
+        sub.w   2(a0),d0
+.p4:    addi.w  #31,d0
+        cmpi.w  #31+320,d0
+        bcc.s   .p3
+        addq.w  #1,d2
+.p3:    addq.l  #8,a0
+        dbra    d7,.p
+        movem.l (sp)+,d0/d7/a1-a2
+        rts
+        endif
 
 ; los sprites del VDP de la placa (ninos cautivos, anillos, HELP): detras de los demas y por orden de su codigo
 sat_vdp:
@@ -225,13 +429,6 @@ un_sprite:
         andi.w  #$1ff,d1
         subi.w  #$b8,d1
         move.w  d1,R_V+v_t2.w
-        if SUB
-        move.w  6(a3),d1                ; lo que tapa el fondo lo mira el procesador principal (cd_sprites): bit 15 delante, bit 14 no se ve
-        btst    #14,d1
-        bne     .sale
-        andi.w  #$8000,d1
-        or.w    d1,d3
-        else
         ; prioridad: 3 delante de todo; 2 detras de lo que el plano A marca; 0 y 1 detras de mas cosas
         move.b  9(a3),d1
         andi.w  #$c0,d1
@@ -251,6 +448,10 @@ un_sprite:
         bra.s   .p2
 .cero:  cmpi.b  #178,15(a3)
         bne.s   .uno
+        if SUB
+        btst    #0,R_V+v_marc+1.w
+        beq     .sale
+        else
         moveq   #15,d1                  ; el rotulo de ronda solo se ve si el fondo esta vacio
         and.w   R_V+v_reg+2.w,d1
         lsl.w   #2,d1
@@ -258,10 +459,15 @@ un_sprite:
         move.l  (a1,d1.w),d1
         cmpi.l  #pag_cero,d1
         bne     .sale
+        endif
 .uno:   cmpi.b  #178,15(a3)             ; el rotulo y la puerta no asoman por encima de las vinetas
         beq.s   .vin
         cmpi.b  #142,15(a3)
         bne.s   .p2
+        if SUB
+        btst    #1,R_V+v_marc+1.w
+        beq     .sale
+        else
         moveq   #3,d1                   ; con vinetas en pantalla no hay puerta
         and.b   R_V+v_mom.w,d1
         beq.s   .vin
@@ -273,10 +479,10 @@ un_sprite:
         tst.w   d0
         movem.l (sp)+,d0/d3
         bmi     .sale
+        endif
 .vin:   bsr     tapa
         andi.w  #$7ff,d2
         bne     .sale
-        endif
 .p2:    move.w  d0,d2                   ; casi siempre esta donde dice su pista
         lsr.w   #5,d2
         andi.w  #127,d2
@@ -449,6 +655,55 @@ un_sprite:
         bne     .otra
 .sale:  movem.l (sp)+,a3-a5
         rts
+; que hay del plano A donde cae el sprite: d1 bit 15 = algo con prioridad en su mitad de abajo; d2 = casilla del centro
+tapa:   movem.l d0/d3/d6/a1-a2,-(sp)
+        move.w  R_V+v_t2.w,d0
+        add.w   R_V+v_wx.w,d0
+        move.w  d4,d3
+        lsr.w   #2,d3
+        add.w   d3,d0                   ; un cuarto y tres cuartos del ancho
+        move.w  d0,d6
+        add.w   d3,d6
+        add.w   d3,d6
+        lsr.w   #2,d0
+        lsr.w   #2,d6
+        moveq   #$7e,d3
+        and.w   d3,d0
+        and.w   d3,d6
+        sub.w   d0,d6
+        move.w  R_V+v_t1.w,d2
+        add.w   R_V+v_wy.w,d2
+        add.w   d5,d2
+        subq.w  #4,d2                   ; de los pies hacia arriba, tres veces
+        move.w  d5,d3
+        lsr.w   #2,d3
+        moveq   #0,d1
+        if SUB
+        lea     W_NOM,a1
+        else
+        lea     R_NOM,a1
+        endif
+        rept    2
+        movea.w d2,a2
+        lsl.w   #4,d2
+        andi.w  #$f80,d2
+        add.w   d0,d2
+        or.w    (a1,d2.w),d1
+        add.w   d6,d2
+        or.w    (a1,d2.w),d1
+        move.w  a2,d2
+        sub.w   d3,d2
+        endr
+        lsl.w   #4,d2
+        andi.w  #$f80,d2
+        add.w   d0,d2
+        or.w    (a1,d2.w),d1
+        add.w   d6,d2
+        move.w  (a1,d2.w),d2
+        or.w    d2,d1
+        movem.l (sp)+,d0/d3/d6/a1-a2
+        rts
+
 ; datos d0.l de d6 tiles: los busca en la VRAM o los manda -> d0 = primer tile, o -1 si no caben
 en_vram:
         lea     R_CKEY.w,a1

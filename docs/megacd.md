@@ -5,7 +5,7 @@ Si al encender hay un Mega CD conectado, el mismo cartucho lo usa. No hace falta
 | | Solo Mega Drive | Con Mega CD |
 |---|---|---|
 | Sonido (secuencias, mezcla) | 68000 principal | sub-CPU, 68000 a 12,5 MHz |
-| Lista de sprites | 68000 principal | sub-CPU |
+| Lista de sprites: orden, prioridades, reparto y dibujos | 68000 principal | sub-CPU |
 | Canales FM | 5 y el DAC | 6 |
 | Voces de muestras | 3, sumadas en el Z80 | 8, en el chip RF5C164 |
 
@@ -48,11 +48,23 @@ distinguir dos iguales seguidas.
 
 **Sprites.** La Word RAM hace de buzón:
 
-1. `cd_sprites` copia la lista del juego y el sitio que queda en el refresco, y la entrega (`DMNA`).
-2. El sub-CPU escribe la tabla de sprites y los envíos de dibujos ya montados, y la devuelve (`RET`).
-3. En el retrazado el principal la manda a la VRAM. Si aún no ha vuelto, espera un instante, y si no, ese refresco no envía nada.
+1. Durante el paso del juego, `g_dib` y `g_orden` apuntan cada ficha seguida de la anterior (14 octetos: profundidad,
+   número y datos) sin ordenar nada. Hay dos listas, la que se escribe y la acabada.
+2. `cd_sprites` copia esa lista de golpe con `movem`, la cámara y las filas y columnas del plano A que hayan cambiado, y
+   entrega la Word RAM (`DMNA`).
+3. El sub-CPU ordena por profundidad (`ordena`), decide quién sale (`elige`), mira en su copia del plano A qué paredes
+   tapan a quién (`tapa`), escribe la tabla de sprites y los envíos de dibujos ya montados, y la devuelve (`RET`).
+4. En el retrazado el principal la manda a la VRAM. Si aún no ha vuelto, espera un instante, y si no, ese refresco no envía nada.
 
-Lo que depende del fondo (si una pared tapa a alguien) lo decide el principal, que es quien tiene las tablas en su RAM.
+La primera versión dejaba en el principal lo que dependía del fondo y la copia ordenada de la lista: el jefe iba a 38
+imágenes por segundo. **Darle al otro procesador una copia de la tabla de nombres** y pasarle la lista en bruto lo llevó
+casi a 60. La copia cuesta poco porque solo se mandan las filas y columnas que cambian.
+
+**La lista sale siempre que esté lista.** Los envíos de dibujos y la tabla de sprites van por separado (`cd_envios`,
+`cd_sat`): si el retrazado llega cuando el sub-CPU ha acabado pero faltan los colores, la tabla sale en el siguiente.
+Antes, esa lista se perdía.
+
+En la pantalla del título, `leyenda` escribe *Sega/Mega CD boost enabled* si se ha encontrado.
 
 `src/sprites.s` y `src/sonido.s` se ensamblan dos veces, con `SUB=0` y `SUB=1`: un solo código para las dos versiones.
 
@@ -83,21 +95,21 @@ jugando, sin viñetas, cargas ni *continues*; el máximo es 59,9. Cuando no se m
 | Fase | Sin Mega CD | Con Mega CD | Tiempo bajo 28, sin | Tiempo bajo 28, con |
 |---|---|---|---|---|
 | 1 | 52 | 58 | 1 % | 0 % |
-| 2 | 45 | 56 | 13 % | 0 % |
-| 3 | 50 | 57 | 4 % | 1 % |
-| 4 | 57 | 56 | 0 % | 1 % |
-| 5 | 53 | 58 | 2 % | 0 % |
+| 2 | 45 | 58 | 13 % | 0 % |
+| 3 | 50 | 57 | 4 % | 2 % |
+| 4 | 57 | 56 | 0 % | 4 % |
+| 5 | 53 | 58 | 2 % | 1 % |
 | 6 | 52 | 59 | 4 % | 0 % |
 | 7 | 45 | 56 | 4 % | 0 % |
 | 8 | 57 | 59 | 1 % | 0 % |
-| 9 | 40 | 54 | 11 % | 3 % |
+| 9 | 40 | 58 | 11 % | 1 % |
 | 10 | 35 | 59 | 2 % | 0 % |
-| 11 | 51 | 58 | 5 % | 0 % |
-| 12 | 58 | 57 | 0 % | 1 % |
-| 13 (jefe) | 23 | 38 | 77 % | 0 % |
+| 11 | 51 | 57 | 5 % | 2 % |
+| 12 | 58 | 58 | 0 % | 1 % |
+| 13 (jefe) | 23 | 56 | 77 % | 0 % |
 
-La media pasa de 51 a 57 y la velocidad del juego es del 98 al 100 % en todas las fases.
-La columna sin Mega CD es de la versión anterior, que dibuja igual.
+La media pasa de 51 a 58 (en el jefe, de 23 a 56) y la velocidad del juego es del 98 al 100 % en todas las fases.
+La columna sin Mega CD es de una versión anterior, que dibuja igual.
 
 ## Sin usar todavía
 

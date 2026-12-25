@@ -39,6 +39,11 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 - Una versión del dibujo por combinación de colores. Las más parecidas comparten datos cuando falta sitio.
 - Caché en VRAM por trozos de 8 tiles con el último cuadro en que se usó; una pista por dibujo evita buscar.
 - La placa pinta encima el último sprite y la consola el primero: recorre la lista al revés.
+- **Si sobran sprites, quita los justos y siempre los mismos.** Alternar toda la lista hace parpadear la pantalla entera por
+  cinco piezas de más. Cuenta primero las que se verán (con las que asoman por un borde, de una en una: si se estima, lo
+  quitado va y viene) y empieza por lo que menos se echa en falta: sombras, partículas repetidas.
+- **Antes de arreglar un parpadeo, mira la lista del juego original.** Parte es suyo: aquí, el personaje herido y los
+  fantasmas salen un cuadro sí y otro no también en la placa.
 - Lo que tiene que pasar por detrás de una pared: prioridad baja en el sprite, alta en esos tiles.
 
 ## Colores

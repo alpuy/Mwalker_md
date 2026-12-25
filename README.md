@@ -28,7 +28,8 @@ El segundo mando entra con su START. La placa admite tres jugadores; aquí hay d
 ## Con un Mega CD
 
 Si hay un Mega CD conectado, el cartucho lo detecta y lo usa sin disco: su procesador lleva el sonido y la lista de
-sprites, y su chip toca las 8 voces de la placa. Va bastante más fluido en las escenas cargadas. Detalles y cifras en
+sprites, y su chip toca las 8 voces de la placa. En la pantalla del título
+sale entonces *Sega/Mega CD boost enabled*. Va bastante más fluido en las escenas cargadas. Detalles y cifras en
 [docs/megacd.md](docs/megacd.md). En un emulador hay que activar el Mega CD como añadido del cartucho.
 
 ## Diferencias con la placa

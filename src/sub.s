@@ -1,5 +1,5 @@
 ; sub.s: programa del sub-CPU del Mega CD. Lo carga cd_ini (motor.s) en la PRG-RAM; no usa la BIOS para nada.
-; Nivel 2 (lo da el procesador principal en cada refresco): sonido. Fuera de la interrupcion: lista de sprites, cuando la Word RAM es suya
+; Nivel 2 (lo da el procesador principal en cada refresco): sonido. Fuera de la interrupcion: lista de sprites (orden, prioridades, dibujos), cuando la Word RAM es suya
         include "mcd.i"
 WR      equ $80000
 W_NCO   equ WR+wNCO
@@ -8,6 +8,9 @@ W_LIS   equ WR+wLIS
 W_COM   equ WR+wCOM
 W_CUA   equ WR+wTCU
 W_PIE   equ WR+wPIE
+W_NOM   equ WR+wNOM
+W_CRU   equ WR+wCRU
+CUENTA  equ $1460               ; fichas de cada profundidad (74)
 PILA    equ $1e00
 T_SIG   equ $1000
 R_V     equ $1100
@@ -36,6 +39,12 @@ v_clav  rs.l 1
 v_llen  rs.b 1
 v_apur  rs.b 1
 v_ord   rs.w 1
+v_rota  rs.w 1
+v_foco  rs.w 1                  ; cuadros que lleva escondido el foco del baile, y sus piezas
+v_fopz  rs.w 1
+v_marc  rs.w 1
+v_wx    rs.w 2
+v_wy    rs.w 2
 
         org $3000                       ; los vectores los pone cd_ini
         bra.w   inicio
@@ -77,11 +86,65 @@ bucle:  btst    #1,$ffff8003.w
         move.w  wPRE(a0),R_V+v_pres.w
         move.w  wESC(a0),R_V+v_esc.w
         move.w  wCUA(a0),R_V+v_cuad.w
+        move.w  wMAR(a0),R_V+v_marc.w
+        move.l  wWX(a0),R_V+v_wx.w
+        move.l  wWY(a0),R_V+v_wy.w
+        bsr.s   ordena
         bsr     sprites
 .s:     bset    #0,$ffff8003.w          ; se devuelve
         btst    #1,$ffff8003.w
         bne.s   .s
         bra.s   bucle
+; fichas de 14 octetos: profundidad, numero, abajo, arriba, x.w, volteos.w, prioridad, -, cuadro.w, color, paleta.
+; Pasan a las de 16 de la placa, y sus numeros a W_LIS+$630 por orden de profundidad
+ordena: lea     W_CRU,a0
+        move.w  wNCR+WR,d7
+        lea     CUENTA.w,a2
+        moveq   #18,d0
+.a:     clr.l   (a2)+
+        dbra    d0,.a
+        lea     W_LIS,a3
+        lea     CUENTA.w,a2
+        movea.l a0,a1
+        move.w  d7,d6
+        beq.s   .o
+.b:     moveq   #0,d0
+        move.b  (a1)+,d0
+        addq.b  #1,(a2,d0.w)
+        moveq   #0,d0
+        move.b  (a1)+,d0
+        lsl.w   #4,d0
+        lea     (a3,d0.w),a4
+        move.l  (a1)+,(a4)+
+        move.w  (a1)+,(a4)+
+        addq.l  #3,a4
+        move.b  (a1)+,(a4)+
+        addq.l  #1,a1
+        clr.w   (a4)+
+        move.l  (a1)+,(a4)
+        subi.w  #14,d6
+        bhi.s   .b
+.o:     moveq   #0,d1                   ; donde empieza cada profundidad
+        moveq   #74,d0
+.c:     move.b  (a2),d2
+        move.b  d1,(a2)+
+        add.b   d2,d1
+        dbra    d0,.c
+        lea     W_LIS+$630,a3
+        st      (a3,d1.w)
+        lea     CUENTA.w,a2
+        move.w  d7,d6
+        beq.s   .q
+.d:     moveq   #0,d0
+        move.b  (a0),d0
+        moveq   #0,d1
+        move.b  (a2,d0.w),d1
+        addq.b  #1,(a2,d0.w)
+        move.b  1(a0),(a3,d1.w)
+        lea     14(a0),a0
+        subi.w  #14,d6
+        bhi.s   .d
+.q:     rts
 ini_fm6:dc.b    0,$2b,0, 0,$28,6, 2,$b6,$c0
 ini_f6f:even
 

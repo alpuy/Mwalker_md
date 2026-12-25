@@ -12,9 +12,15 @@ wESC    equ $04
 wCUA    equ $06                 ; contador de cuadros
 wNCO    equ $08                 ; envios que hay entre las dos colas
 wQN     equ $0a                 ; envios de esta: los pone el sub-CPU y los quita el principal al hacerlos
+wWX     equ $0c                 ; camara: x de A y B, y de A y B
+wWY     equ $10
+wMAR    equ $14                 ; marcas: 0 se ve el rotulo de ronda, 1 se ve la puerta
+wNCR    equ $16                 ; octetos de fichas
 wSAT    equ $0100
 wCOLA   equ $0400
-wLIS    equ $0800               ; copia de la lista del juego
+wLIS    equ $0800               ; lista del juego, ordenada por el sub-CPU
 wCOM    equ $1000               ; copias de d_comun, d_cuadros y las piezas
 wTCU    equ $1100
-wPIE    equ $3000
+wNOM    equ $3000               ; copia de la tabla de nombres del plano A
+wCRU    equ $4000               ; fichas segun las da el juego
+wPIE    equ $4400

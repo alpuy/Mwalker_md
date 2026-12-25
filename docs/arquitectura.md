@@ -71,8 +71,9 @@ En la placa el último sprite de la lista tapa a los demás; en la consola, el p
 Los de prioridad 0 (puertas y quien sale por ellas) van en huecos del fondo; en la cueva
 las paredes del plano B (`datos/paredes.txt`) llevan prioridad y los tapan.
 
-Si no caben los 80 sprites, el motor alterna en cuadros pares e impares los destellos y, si no basta, lo demás salvo
-Michael y el marcador (`v_apur`).
+Si no caben los 80 sprites, sin Mega CD el motor alterna en cuadros pares e impares los destellos y, si no basta, lo demás
+salvo Michael y el marcador (`v_apur`). Con Mega CD, `elige` cuenta las piezas que se verán y quita solo las que sobran:
+primero sombras, el foco del baile y una de cada dos llamas en fila, siempre las mismas; después, por turno, lo pequeño.
 
 La placa lleva además un VDP como el de la Mega Drive, que solo usa sprites: niños cautivos, sus anillos y el HELP! (14
 cuadros, `$6BC7C`). `g_svdp` los apunta y `sat_vdp` los pone detrás de los demás.

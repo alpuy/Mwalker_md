@@ -71,8 +71,10 @@ v_flag  rs.w 1                  ; bit n: la pantalla n va entera con prioridad
 v_rama  rs.l 1                  ; dueno de cada pantalla modificable
 v_barr  rs.w 2
 v_ntx   rs.w 1                  ; sprites de texto
-v_ftx   rs.w 1
-v_btx   rs.w 1
+v_ftx   rs.b 1
+v_nada  rs.b 1
+v_btx   rs.b 1
+v_nad2  rs.b 1
 v_cuad  rs.w 1
 v_pres  rs.w 1
 v_pista rs.w 1
@@ -108,6 +110,17 @@ v_total rs.w 0
 R_CDT   equ $ffff5800           ; escrituras de la FM ya recogidas
 R_CDM   equ $ffff5802           ; mensajes del compas ya recogidos
 R_CDO   equ $ffff5804           ; cuenta y orden de sonido
+; con Mega CD: dos listas de fichas de 14 octetos (la que se escribe y la acabada; formato en ordena, sub.s) y sus cuentas, donde sin el van los dibujos en VRAM
+R_CDA   equ $ffff5810
+CDTAM   equ 66*14
+R_CDB   equ R_CDA+CDTAM
+R_CDPT  equ R_CKEY              ; siguiente ficha
+R_CDW   equ R_CKEY+4            ; principio de la que se escribe
+R_CDL   equ R_CKEY+8            ; y final
+R_CDR   equ R_CKEY+12           ; la acabada
+R_CDN   equ R_CKEY+16           ; octetos que tiene
+R_CDFI  equ R_CKEY+18           ; filas del plano A cambiadas desde el ultimo encargo
+R_CDCO  equ R_CKEY+22           ; y columnas (64 bits)
 v_clav  equ v_map                   ; clave del dibujo que busca sitio (v_map solo se usa al dibujar fondos)
 ; colores de las lineas 0 y 1 al principio; las otras dos son fijas y se cargan con la escena
 
@@ -251,7 +264,7 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         move.w  #$8f02,(a5)
         move.w  #R_COLA,R_V+v_cola.w
         clr.w   R_V+v_ncol.w
-        clr.w   R_V+v_btx.w
+        clr.b   R_V+v_btx.w
         tst.b   R_V+v_cdj.w
         beq.s   .cd2
         bsr     cd_envios
@@ -259,8 +272,10 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         beq.s   .nosp
         clr.w   R_V+v_hecho.w
         tst.b   R_V+v_cd.w
-        bne.s   .cd3
-        ; tabla de sprites
+        beq.s   .cd4
+        bsr     cd_sat
+        bra.s   .cd3
+.cd4:   ; tabla de sprites
         move.l  #$94019340,(a5)
         move.l  #$97000000|(((R_SAT>>17)&$7f)<<16)|$9600|((R_SAT>>9)&$ff),(a5)
         move.w  #$9500|((R_SAT>>1)&$ff),(a5)
@@ -427,6 +442,7 @@ e_prep: move.b  #1,R_V+v_paso.w
 .e5:    bsr     fondo
         tst.w   R_V+v_ver.w
         beq.s   .n
+        bsr     leyenda
         bsr     textos
         tst.b   R_V+v_cd.w
         bne.s   .cd
@@ -436,6 +452,35 @@ e_prep: move.b  #1,R_V+v_paso.w
 .n:     bsr     colores
         move.w  #1,R_V+v_hecho.w
         jmp     $1e50
+; en la pantalla del titulo, donde se pulsa START, un letrero dice si se ha encontrado un Mega CD
+FILEY   equ R_TXT+26*128+48+2
+leyenda:tst.b   R_V+v_cd.w
+        beq.s   .q
+        cmpi.w  #5,R_V+v_esc.w
+        bne.s   .q
+        lea     FILEY,a0
+        move.l  R_TXT+16*128+48+20,d0   ; "GA" de GAME CONCEPT & DESIGN
+        andi.l  #$1ff01ff,d0
+        cmpi.l  #$470041,d0
+        bne.s   .no
+        cmpi.w  #'S',(a0)
+        beq.s   .q
+        lea     .txt(pc),a1
+        moveq   #0,d0
+.p:     move.b  (a1)+,d0
+        beq.s   .q
+        move.w  d0,(a0)+
+        bra.s   .p
+.no:    cmpi.w  #'S',(a0)               ; el juego ha pasado a otra cosa
+        bne.s   .q
+        cmpi.w  #'e',2(a0)
+        bne.s   .q
+        moveq   #25,d0
+.b:     clr.w   (a0)+
+        dbra    d0,.b
+.q:     rts
+.txt:   dc.b    $53,$65,$67,$61,$2f,$4d,$65,$67,$61,$20,$43,$44,$20,$62,$6f,$6f,$73,$74,$20,$65,$6e,$61,$62,$6c,$65,$64,0     ; Sega/Mega CD boost enabled
+        even
 prep_sin:
         bsr     fondo
         tst.w   R_V+v_ver.w
@@ -1462,8 +1507,12 @@ cambia: bsr     suelta_gua
 tabla:  move.l  #R_NOM&$ffffff,d0
         move.w  #VPLA,d1
         tst.w   d7
+        bne.s   .b
+        tst.b   R_V+v_cd.w
         beq.s   .a
-        addi.l  #$1000,d0
+        move.l  #-1,R_CDFI.w
+        bra.s   .a
+.b:     addi.l  #$1000,d0
         move.w  #VPLB,d1
 .a:     moveq   #0,d2
         move.w  R_V+v_cola.w,a0
@@ -1541,7 +1590,10 @@ redibuja:
         moveq   #0,d0
 .s:     move.l  d0,(a0)+
         dbra    d1,.s
-        ; las dos tablas de nombres de una vez
+        tst.b   R_V+v_cd.w
+        beq.s   .ncd
+        move.l  #-1,R_CDFI.w
+.ncd:   ; las dos tablas de nombres de una vez
         lea     VDPC,a5
         move.l  #$8f029410,(a5)
         move.l  #$93009700|((R_NOM>>17)&$7f),(a5)
@@ -1916,7 +1968,21 @@ dib_col:
         andi.w  #63,d1
         tst.w   d7
         bne     .tramo
-        ; la columna entera, a la cola con salto de 128
+        tst.b   R_V+v_cd.w
+        beq.s   .ncd
+        tst.w   R_V+v_plano.w
+        bne.s   .ncd
+        moveq   #63,d1
+        and.w   d2,d1
+        moveq   #31,d0
+        and.w   d1,d0
+        lsr.w   #5,d1
+        lsl.w   #2,d1
+        lea     R_CDCO.w,a0
+        move.l  (a0,d1.w),d3
+        bset    d0,d3
+        move.l  d3,(a0,d1.w)
+.ncd:   ; la columna entera, a la cola con salto de 128
         move.w  R_V+v_ncol.w,d0
         cmpi.w  #4,d0
         bcc     .mano
@@ -1980,8 +2046,19 @@ sube_fila:
         addi.l  #(R_NOM&$ffffff),d0
         move.w  #VPLA,d2
         tst.w   R_V+v_plano.w
+        bne.s   .b
+        tst.b   R_V+v_cd.w              ; el sub-CPU tiene copia del plano A
         beq.s   .a
-        addi.l  #$1000,d0
+        move.w  d1,d2
+        lsr.w   #7,d2
+        move.l  R_CDFI.w,a0
+        exg     a0,d0
+        bset    d2,d0
+        move.l  d0,R_CDFI.w
+        exg     a0,d0
+        move.w  #VPLA,d2
+        bra.s   .a
+.b:     addi.l  #$1000,d0
         move.w  #VPLB,d2
 .a:     add.w   d2,d1
         moveq   #64,d2
@@ -2269,7 +2346,8 @@ colores:
 .fin:   rts
 
 ; ------------------------------------------------------------------ textos: 4 filas por cuadro, grupos de 4 letras -> sprites de 4x1
-textos: move.w  R_V+v_ftx.w,d7          ; fila
+textos: moveq   #0,d7
+        move.b  R_V+v_ftx.w,d7          ; fila
         moveq   #1,d6
 .fila:  move.w  d7,d0
         lsl.w   #7,d0
@@ -2299,7 +2377,7 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         bcs.s   .nf
         moveq   #0,d7
 .nf:    dbra    d6,.fila
-        move.w  d7,R_V+v_ftx.w
+        move.b  d7,R_V+v_ftx.w
         tst.b   R_V+v_sattx.w
         beq.s   .q
         clr.b   R_V+v_sattx.w
@@ -2325,7 +2403,7 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         bsr     suelta_txt
         move.b  #1,R_V+v_sattx.w
         bra.s   .gs
-.lleno: cmpi.w  #4,R_V+v_btx.w
+.lleno: cmpi.b  #4,R_V+v_btx.w
         bcc.s   .gs                     ; la proxima vuelta
         cmpi.w  #28,R_V+v_ntx.w         ; en pantallas con mucho texto los grupos iguales comparten ranura
         bcs.s   .solo
@@ -2392,8 +2470,9 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         bcs.s   .d
         addi.w  #$1800,d1
 .d:     move.w  d1,-(sp)
-        move.w  R_V+v_btx.w,d0
-        addq.w  #1,R_V+v_btx.w
+        moveq   #0,d0
+        move.b  R_V+v_btx.w,d0
+        addq.b  #1,R_V+v_btx.w
         lsl.w   #7,d0
         lea     R_BTX.w,a1
         adda.w  d0,a1
@@ -2511,51 +2590,6 @@ g_svdp: movea.w $ffffe132.w,a2
         move.w  d3,(a1)+
         jmp     $1b6e0
 .lleno: jmp     $1b6e6
-
-; que hay del plano A donde cae el sprite: d1 bit 15 = algo con prioridad en su mitad de abajo; d2 = casilla del centro
-tapa:   movem.l d0/d3/d6/a1-a2,-(sp)
-        move.w  R_V+v_t2.w,d0
-        add.w   R_V+v_wx.w,d0
-        move.w  d4,d3
-        lsr.w   #2,d3
-        add.w   d3,d0                   ; un cuarto y tres cuartos del ancho
-        move.w  d0,d6
-        add.w   d3,d6
-        add.w   d3,d6
-        lsr.w   #2,d0
-        lsr.w   #2,d6
-        moveq   #$7e,d3
-        and.w   d3,d0
-        and.w   d3,d6
-        sub.w   d0,d6
-        move.w  R_V+v_t1.w,d2
-        add.w   R_V+v_wy.w,d2
-        add.w   d5,d2
-        subq.w  #4,d2                   ; de los pies hacia arriba, tres veces
-        move.w  d5,d3
-        lsr.w   #2,d3
-        moveq   #0,d1
-        lea     R_NOM,a1
-        rept    2
-        movea.w d2,a2
-        lsl.w   #4,d2
-        andi.w  #$f80,d2
-        add.w   d0,d2
-        or.w    (a1,d2.w),d1
-        add.w   d6,d2
-        or.w    (a1,d2.w),d1
-        move.w  a2,d2
-        sub.w   d3,d2
-        endr
-        lsl.w   #4,d2
-        andi.w  #$f80,d2
-        add.w   d0,d2
-        or.w    (a1,d2.w),d1
-        add.w   d6,d2
-        move.w  (a1,d2.w),d2
-        or.w    d2,d1
-        movem.l (sp)+,d0/d3/d6/a1-a2
-        rts
 
         include "sprites.s"
 
@@ -2763,7 +2797,9 @@ g_dib:  tst.b   R_SIN                   ; paso que no se va a dibujar: si ya se 
         moveq   #0,d6
         move.b  1(a6),d6
         tst.b   R_SIN                   ; paso que no se va a dibujar: no hace falta su ficha
-        bne.s   .q
+        bne     .q
+        tst.b   R_V+v_cd.w
+        bne     .mcd
 .5a:    lsl.w   #4,d6
         add.w   $ffffe132.w,d6
         movea.w d6,a0
@@ -2814,6 +2850,84 @@ g_dib:  tst.b   R_SIN                   ; paso que no se va a dibujar: si ya se 
         lea     $ffffdb00.w,a0
         bra.s   .8
 .no:    jmp     $367c
+; con Mega CD no se ordena ni se reparte nada aqui: las fichas van seguidas a una lista que copia cd_sprites
+.mcd:   movea.l R_CDPT.w,a0
+        cmpa.l  R_CDL.w,a0
+        bcc.s   .q
+        addq.l  #1,a0
+        move.b  d6,(a0)+
+        move.b  d0,(a0)+
+        move.b  d1,(a0)+
+        move.w  d2,(a0)+
+        move.w  d3,(a0)+
+        move.b  $a(a6),d0
+        lsl.w   #6,d0
+        or.b    8(a6),d0
+        move.b  d0,(a0)+
+        addq.l  #1,a0
+        move.w  6(a6),(a0)+
+        move.w  8(a6),(a0)+
+        moveq   #3,d1                   ; profundidad
+        and.b   $b(a6),d1
+        beq     .q
+        subq.w  #2,d1
+        bmi.s   .m0
+        bne.s   .mt
+        move.w  $12(a6),d0
+        sub.w   $ffffe114.w,d0
+        cmpi.w  #$130,d0
+        bge.s   .mt
+        addi.w  #$10,d0
+        bmi.s   .m0
+        lsr.w   #2,d0
+        bra.s   .mp
+.mt:    moveq   #$48,d0
+        bra.s   .mp
+.m0:    moveq   #0,d0
+.mp:    move.b  d0,-14(a0)
+        move.l  a0,R_CDPT.w
+        rts
+; $3420: el resto de las fichas (con zoom), ya escritas en la lista del juego
+g_orden:tst.b   R_V+v_cd.w
+        beq.s   .n
+        moveq   #0,d0
+        move.b  1(a6),d0
+        lsl.w   #4,d0
+        add.w   $ffffe132.w,d0
+        movea.w d0,a1
+        movea.l R_CDPT.w,a0
+        cmpa.l  R_CDL.w,a0
+        bcc.s   .q
+        addq.l  #1,a0
+        move.b  1(a6),(a0)+
+        move.l  (a1)+,(a0)+
+        move.w  (a1),(a0)+
+        move.b  5(a1),(a0)+
+        addq.l  #1,a0
+        move.l  8(a1),(a0)+
+        moveq   #3,d1
+        and.b   $b(a6),d1
+        beq.s   .q
+        subq.w  #2,d1
+        bmi.s   .m0
+        bne.s   .mt
+        move.w  $12(a6),d0
+        sub.w   $ffffe114.w,d0
+        cmpi.w  #$130,d0
+        bge.s   .mt
+        addi.w  #$10,d0
+        bmi.s   .m0
+        lsr.w   #2,d0
+        bra.s   .mp
+.mt:    moveq   #$48,d0
+        bra.s   .mp
+.m0:    moveq   #0,d0
+.mp:    move.b  d0,-14(a0)
+        move.l  a0,R_CDPT.w
+.q:     rts
+.n:     lea     $ffffdb00.w,a0
+        move.b  $b(a6),d1
+        jmp     $3428
 ; $1B1C2: en que zona del mapa esta el objeto. Lo normal (sigue dentro de la suya y es de las sencillas) se resuelve aqui
 g_zona: move.w  $ffffe118.w,d0
         movea.l R_ZTA,a0
@@ -3036,12 +3150,31 @@ g_choque:
         moveq   #-1,d7
         rts
 ; $33D0: las 80 listas de $DB00 (puntero al final y hasta 14 octetos), seguidas, al orden de sprites
-g_vuelca: lea   $ffffdb00.w,a0
+g_vuelca:
+        tst.b   R_V+v_cd.w
+        bne     .mcd
+        lea     $ffffdb00.w,a0
         movea.w $ffffe132.w,a2
         lea     $630(a2),a2
         tst.b   R_SIN                   ; paso que no se va a dibujar
         beq.s   .si
         st      (a2)
+        rts
+        bra.s   .si
+.mcd:   move.l  R_CDW.w,d0              ; lista acabada: se cambian las dos
+        move.l  d0,R_CDR.w
+        move.l  R_CDPT.w,d1
+        sub.l   d0,d1
+        tst.b   R_SIN
+        beq.s   .m1
+        moveq   #0,d1
+.m1:    move.w  d1,R_CDN.w
+        move.l  #R_CDA+R_CDB,d1
+        sub.l   d0,d1
+        move.l  d1,R_CDW.w
+        move.l  d1,R_CDPT.w
+        addi.l  #CDTAM,d1
+        move.l  d1,R_CDL.w
         rts
 .si:    move.w  a0,d3
         addq.w  #2,d3
@@ -3109,7 +3242,11 @@ g_cero: moveq   #0,d0
 ; $2C18: listas vacias
 g_listas:
         tst.b   R_SIN                   ; paso que no se va a dibujar
-        bne.s   .no
+        bne     .no
+        tst.b   R_V+v_cd.w
+        beq.s   .si
+        move.l  R_CDW.w,R_CDPT.w
+        rts
 .si:    lea     $ffffdb00.w,a0
         move.w  a0,d0
         addq.w  #2,d0

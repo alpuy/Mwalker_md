@@ -37,7 +37,7 @@ def parchea(im,s):
     pon(0x99d6,J('g_final'));pon(0x9abc,J('g_finsal'));pon(0xa142,J('g_texini'),NOP*3);pon(0xa1e4,J('g_texpag'),NOP*3)
     pon(0x155ca,JM('g_sube0'))
     pon(0x27c6,JM('g_ficha0'));pon(0x3676,JM('g_ficha'));pon(0x1bb06,JM('g_estado'));pon(0x1b65e,JM('g_svdp'))
-    pon(0x30c0,JM('g_objetos'));pon(0x33d0,JM('g_vuelca'));pon(0x38c0,JM('g_cero'));pon(0x2c18,JM('g_listas'))
+    pon(0x30c0,JM('g_objetos'));pon(0x33d0,JM('g_vuelca'));pon(0x3420,JM('g_orden'));pon(0x38c0,JM('g_cero'));pon(0x2c18,JM('g_listas'))
     pon(0x214a,W(0x4238,0xf006),RTS);pon(0x3398,W(0x4238,0xf006),RTS)        # cola de paletas de sprites: aqui no hay
     pon(0xa7ec,L(0xffff0800));pon(0x2548,J('g_color'),NOP)
     pon(0x22aa,W(0x6028))      # suma de control de los records: nadie la mira en un cartucho
@@ -117,7 +117,7 @@ def main(z,sal,trab,log=print):
         v,k,q=struct.unpack('>2HI',(dat[a-DATOS:a-DATOS+8]+bytes(8))[:8])
         if v==0:a+=2;continue
         b=(im+bytes(DATOS-len(im)))[q] if q<DATOS else dat[q-DATOS];ck+=k*17*(2 if b==255 else 1)+1&~1;a+=8
-    if P['P_DAT']+ck>0x80000 or 0x3000+P['CUA_FIN']-P['CUA_INI']>0x40000 or sym['d_mues_f']-sym['d_mues']>P['P_DAT']-P['P_MUES']:raise SystemExit('no cabe en la RAM del Mega CD')
+    if P['P_DAT']+ck>0x80000 or 0x4400+P['CUA_FIN']-P['CUA_INI']>0x40000 or sym['d_mues_f']-sym['d_mues']>P['P_DAT']-P['P_MUES']:raise SystemExit('no cabe en la RAM del Mega CD')
     sub,_=asm68.ensambla(open(H+'/src/sub.s').read(),org=0x3000,sym=dict(SUB=1,s_sec=P['P_SEC'],d_tonos=P['P_TON'],d_dif=P['P_DIF'],d_db=P['P_DB'],d_mues=P['P_MUES'],CUA_INI=P['CUA_INI']),dirs=(H+'/src',),f='sub.s')
     if len(sub)>P['P_SEC']-0x3000:raise SystemExit('el programa del sub-CPU no cabe: %d'%len(sub))
     sub+=bytes(len(sub)%2);sym.update(P,SUB=0,d_sub=DATOS+len(dat),SUB_LAR=len(sub));dat+=sub
