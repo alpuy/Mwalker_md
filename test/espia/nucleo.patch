@@ -1,0 +1,26 @@
+diff --git a/core/debug/cpuhook.h b/core/debug/cpuhook.h
+index 1fea3ec..a890266 100644
+--- a/core/debug/cpuhook.h
++++ b/core/debug/cpuhook.h
+@@ -80,7 +80,7 @@ typedef enum {
+ 
+ /* CPU hook is called on read, write, and execute.
+  */
+-void (*cpu_hook)(hook_type_t type, int width, unsigned int address, unsigned int value);
++extern void (*cpu_hook)(hook_type_t type, int width, unsigned int address, unsigned int value);
+ 
+ /* Use set_cpu_hook() to assign a callback that can process the data provided
+  * by cpu_hook().
+diff --git a/libretro/Makefile.common b/libretro/Makefile.common
+index 91dcc9d..d42edbd 100644
+--- a/libretro/Makefile.common
++++ b/libretro/Makefile.common
+@@ -19,7 +19,7 @@ endif
+ 
+ ifeq ($(HOOK_CPU), 1)
+    GENPLUS_SRC_DIR += $(CORE_DIR)/core/debug
+-   FLAGS += -DHOOK_CPU
++   FLAGS += -DHOOK_CPU -fcommon
+ endif
+ 
+ ifeq ($(HAVE_CHD), 1)

@@ -6,7 +6,7 @@ import cuadros,colores
 from fondos import *
 ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62,0x04]
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*v)
-MAXSPR=2135000                                 # octetos para los dibujos de los sprites
+MAXSPR=2125000                                 # octetos para los dibujos de los sprites
 NM=6;GM=[0,4,5]                                # momentos: 0, 4 y 5 el juego en la primera, segunda y tercera fase de la ronda; 1 vinetas; 2 mapa; 3 paso de las vinetas al juego
 PVDP=[(0,1,2)]*9+[(1,)]*2+[(3,)]*3        # paletas de cada cuadro del VDP
 def lee_usos(f):

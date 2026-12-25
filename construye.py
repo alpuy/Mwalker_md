@@ -83,7 +83,7 @@ def sonido(trab,im,base,log):
             tr,p,z=dirs[(s,n)]
             for i,(a,k) in enumerate(tr):l+=bytes((255 if i else n,so.desvio(p)-z&255))+W(k)+L(a)
         l+=W(0)
-    l[:256]=W(*ix);pon(l,'d_mues');log('sonido: %d muestras, %d octetos en huecos y %d al final'%(len(dirs),den,len(o)));return bytes(o),sym
+    l[:256]=W(*ix);pon(l,'d_mues');sym['d_mues_f']=base+len(o);log('sonido: %d muestras, %d octetos en huecos y %d al final'%(len(dirs),den,len(o)));return bytes(o),sym
 def tablas():
     from fondos import rgb,md
     o='t_gr:\n';f=lambda n:' dc.w '+','.join('$%x'%x for x in n)+'\n'
@@ -109,6 +109,19 @@ def main(z,sal,trab,log=print):
     dat,sym=q[1],dict(q[2])
     im=programa(trab);dat+=bytes(-len(dat)%2);son,ss=sonido(trab,im,DATOS+len(dat),log);sym.update(ss);dat+=son
     open(trab+'/tablas.s','w').write(tablas())
+    # programa del sub-CPU del Mega CD, y donde quedan las cosas en su RAM (512 K)
+    P=dict(P_SEC=0x6000,P_TON=0xf600,P_DIF=0x12600,P_DB=0x15600,P_MUES=0x15700,P_DAT=0x16000)
+    n=1869;t=struct.unpack('>%dI'%n,dat[sym['d_cuadros']-DATOS:][:4*n]);fin=lambda a:a+10+sum(k*8 for k in struct.unpack('>2H',dat[a-DATOS:a-DATOS+4]))
+    P.update(CUA_INI=min(t),CUA_FIN=max(fin(a) for a in t));ck=0;a=sym['d_mues']+256
+    while a<sym['d_mues_f']:
+        v,k,q=struct.unpack('>2HI',(dat[a-DATOS:a-DATOS+8]+bytes(8))[:8])
+        if v==0:a+=2;continue
+        b=(im+bytes(DATOS-len(im)))[q] if q<DATOS else dat[q-DATOS];ck+=k*17*(2 if b==255 else 1)+1&~1;a+=8
+    if P['P_DAT']+ck>0x80000 or 0x3000+P['CUA_FIN']-P['CUA_INI']>0x40000 or sym['d_mues_f']-sym['d_mues']>P['P_DAT']-P['P_MUES']:raise SystemExit('no cabe en la RAM del Mega CD')
+    sub,_=asm68.ensambla(open(H+'/src/sub.s').read(),org=0x3000,sym=dict(SUB=1,s_sec=P['P_SEC'],d_tonos=P['P_TON'],d_dif=P['P_DIF'],d_db=P['P_DB'],d_mues=P['P_MUES'],CUA_INI=P['CUA_INI']),dirs=(H+'/src',),f='sub.s')
+    if len(sub)>P['P_SEC']-0x3000:raise SystemExit('el programa del sub-CPU no cabe: %d'%len(sub))
+    sub+=bytes(len(sub)%2);sym.update(P,SUB=0,d_sub=DATOS+len(dat),SUB_LAR=len(sub));dat+=sub
+    log('sub-CPU: %d octetos, muestras %d; quedan %d en su RAM'%(len(sub),ck,0x80000-P['P_DAT']-ck));pickle.dump(_,open(trab+'/simsub.pkl','wb'))
     mot,s=asm68.ensambla(open(H+'/src/motor.s').read(),org=MOTOR,sym=sym,dirs=(H+'/src',trab),f='motor.s')
     if MOTOR+len(mot)>DATOS:raise SystemExit('el motor no cabe: %d'%len(mot))
     if s['v_total']>0x100:raise SystemExit('variables: %d'%s['v_total'])

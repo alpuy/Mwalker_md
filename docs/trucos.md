@@ -1,0 +1,72 @@
+# Trucos
+
+Cada uno con el problema que resolvió. Las cifras son de este juego, medidas en Genesis Plus GX.
+
+## Presupuesto
+
+A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un paso del juego en la pelea final gasta unos
+56.000 de lógica y 85.000 de motor: no cabe. De ahí sale casi todo lo que sigue.
+
+## Tiempo
+
+- **Dibujar en cuanto está listo.** Si el paso se pasa un poco del refresco, no esperes al siguiente para prepararlo: esa
+  espera convertía un retraso de un 5 % en una imagen perdida entera.
+- **Saltar dibujos, no pasos.** Cuando no llega, el juego sigue a su velocidad y se pierde una imagen. Con más de tres
+  seguidas ya se frena.
+- **30 fijos mejor que 40 irregulares.** Si los saltos se repiten, se dibuja uno de cada dos pasos hasta que sobre tiempo.
+  Decide al *empezar* el paso si se va a dibujar, y no montes las listas del que no.
+- **Nada de VRAM fuera del retrazado.** Si la interrupción entra tarde, no envía nada: se deja para la siguiente.
+- **Sprites en cuadros alternos** solo funciona a 60. A 30 parpadea demasiado.
+
+## Memoria
+
+- `$FFxxxx.w` ahorra 4 ciclos y 2 octetos, pero **solo vale desde `$FFFF8000`**. Por debajo, `.w` apunta a la ROM y no
+  avisa nadie.
+- Las pantallas de fondo no se copian a RAM: son punteros a la ROM hasta que alguien escribe en ellas (entonces, copia en
+  una de cuatro páginas libres).
+- Los datos originales que ya no lee nadie (pantallas comprimidas) dejan huecos: ahí van muestras de sonido.
+
+## Fondos
+
+- Sube solo los tiles visibles y suéltalos con un contador de usos.
+- Mover la cámara en vertical solo manda las filas que entran. Si la pantalla da la vuelta, conserva las que salen.
+- Cuando el juego recoloca el mapa entero, compara antes de redibujar: casi siempre la imagen es la misma (ahorró 5 cuadros).
+- Si una escena no cabe en VRAM, une tiles que casi no se distinguen.
+
+## Sprites
+
+- Parte cada cuadro en la conversión, no en la consola, contando que cada sprite de más también cuesta: hay 80.
+- Una versión del dibujo por combinación de colores. Las más parecidas comparten datos cuando falta sitio.
+- Caché en VRAM por trozos de 8 tiles con el último cuadro en que se usó; una pista por dibujo evita buscar.
+- La placa pinta encima el último sprite y la consola el primero: recorre la lista al revés.
+- Lo que tiene que pasar por detrás de una pared: prioridad baja en el sprite, alta en esos tiles.
+
+## Colores
+
+- Agrupa por **momento** (juego, viñetas, mapa), no por juego entero: cada uno con sus cuatro líneas.
+- Pesa cada color por los píxeles que se ven jugando, no por los que hay en la ROM.
+- Fija las líneas de los personajes y deja a cada fase las de su fondo.
+- Que cada color siga a una entrada de la paleta original: así los fundidos y los ciclos de color salen gratis.
+
+## 68000
+
+- `movep.l` escribe cuatro octetos alternos: ideal para la RAM del Z80 y para montar direcciones de DMA.
+- Bucles desenrollados con `rept` en lo que se repite cientos de veces.
+- La copia de un choque o de una lista rehecha a mano rinde más que cualquier microajuste, si da **el mismo resultado**:
+  compáralo contra la original con miles de casos.
+- Saca de los bucles calientes los casos raros.
+
+## Sonido
+
+- El 68000 lleva la partitura; el Z80 solo reparte escrituras al YM2612 y alimenta el DAC al ritmo del temporizador A
+  (8.878 Hz). Así ningún tirón del 68000 se oye.
+- Colas en RAM del Z80 con un índice por lado: basta parar el bus un momento por refresco.
+- Tres voces a la vez en un solo DAC, sumadas en el Z80 con saturación.
+- DPCM de 4 bits con tabla de pasos por bloque de 32 muestras: reduce casi a la mitad. Lo que más suena, sin comprimir.
+- La música se lleva por tiempo real, no por cuadros: la placa va a 57,2 y la consola a 59,92.
+
+## Construcción
+
+- Un solo comando, sin compiladores: Python y un ensamblador propio.
+- Comprueba al construir todo lo que tiene límite (tamaño del motor, RAM, tiles por escena) y párate con un mensaje.
+- Guarda los símbolos: las pruebas leen variables por su nombre.

@@ -5,8 +5,8 @@
 | Direcciones | Contenido |
 |---|---|
 | `$000000-$07FFFF` | programa original descifrado y parcheado (cabecera nueva en `$0-$3FF`) |
-| `$080000-$085FFF` | motor (`src/motor.s`, `src/sonido.s`) |
-| `$086000-` | datos convertidos: tiles, tablas, pantallas, sprites y muestras |
+| `$080000-$085FFF` | motor (`src/motor.s`, `src/sprites.s`, `src/sonido.s`, `src/megacd.s`) |
+| `$086000-` | datos convertidos: tiles, tablas, pantallas, sprites, muestras y programa del sub-CPU |
 
 El programa usa la RAM `$FFC000-$FFFFFF`, igual que en la placa. El motor usa `$FF0000-$FFBFFF`. Los operandos que
 apuntaban al hardware (texto `$410000`, paleta `$840000`, puertos `$E400xx`...) se llevan a copias en RAM
@@ -96,16 +96,10 @@ salvo las que más suenan (`CRUDAS` en `tools/sonido.py`), que van sin comprimir
 faltara algo, se vería un hueco en el fondo o un sprite con colores de otro. Se amplía jugando con las pruebas.
 `datos/pesos.txt` y `datos/pesos_fase.txt` tienen los píxeles medidos de cada color en cada escena y momento.
 
-## Pruebas
+## Más documentos
 
-Necesitan el núcleo libretro de Genesis Plus GX con unas funciones añadidas para leer VRAM y registros (`retro_esp`), que
-no está incluido; `MWNUC` dice dónde está, `MWROM` la ROM y `MWTRAB` la carpeta de trabajo.
-
-| Guion | Qué hace |
-|---|---|
-| `test/partida.py` | juega una fase con un piloto al azar |
-| `test/piloto.py` | piloto que busca enemigos, niños y al mono (semillas de 100 en adelante en `cobertura.py`) |
-| `test/casillas.py` | compara cada casilla visible con la que toca, hasta el último píxel del tile en VRAM |
-| `test/cobertura.py 11 1800` | juega las 13 fases y añade a `usos.txt` lo que falte |
-| `test/final.py` | lo mismo con el final del juego y la derrota |
-| `test/prueba_asm.py` | ensamblador |
+- [Guía para otros ports](guia_ports.md)
+- [Trucos](trucos.md)
+- [Mega CD como coprocesador](megacd.md)
+- [Direcciones de la placa y del programa](placa.md)
+- [Pruebas](pruebas.md)

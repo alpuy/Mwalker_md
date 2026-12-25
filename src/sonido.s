@@ -2,7 +2,16 @@
 ; pasos de tiempo (129,5 por segundo) y las lleva a 5 canales FM y 3 voces de muestras mezcladas en el DAC (canal FM 6).
 ; El Z80 no toca nunca el bus de la ROM: saca una muestra por cada desborde del temporizador A y escribe en la FM lo que se le deja en cola.
 ; Registros en todo el secuenciador: a2 cola FM, a3 secuencia, a4 datos originales, a5 variables, a6 pista
+; Con SUB=1 (Mega CD) lo ejecuta el otro 68000: 6 canales FM y las 8 voces de la placa en el chip RF5C164. Lo que cambia esta en pcmcd.s
+        if SUB
+S_RAM   equ $400
+NCAN    equ 6
+NVOZ    equ 8
+        else
 S_RAM   equ $ffff5800
+NCAN    equ 5
+NVOZ    equ 3
+        endif
 NPIS    equ 26                  ; pistas $E1-$FA de la placa
 TPIS    equ 40
 ; pista
@@ -50,8 +59,8 @@ vSIG    equ 14                  ; siguiente ficha: si su nota es $FF la muestra 
 TVOZ    equ 18
         rsreset
 s_pis   rs.b NPIS*TPIS
-s_can   rs.b 5*TCAN
-s_voz   rs.b 3*TVOZ
+s_can   rs.b NCAN*TCAN
+s_voz   rs.b NVOZ*TVOZ
 s_ac    rs.w 1
 s_t     rs.w 1
 s_or    rs.b 1                  ; orden en espera
@@ -78,7 +87,11 @@ s_z     rs.b 4                  ; bloques de silencio que faltan en el anillo de
 s_cola  rs.b 716
 s_modz  rs.b 1                  ; modo que ya tiene el Z80
 s_libre rs.b 1
+        if SUB
+s_off   rs.b 1                  ; voces apagadas del RF5C164 (un bit por voz)
+        endif
 s_fin   rs.b 0
+        if 1-SUB
 ; RAM del Z80
 Z_PCM   equ $a01000             ; un anillo por voz: +0, +$500 y +$600. El Z80 los suma
 Z_PUE   equ $a01100
@@ -169,9 +182,10 @@ snd_ini:movem.l d0-d1/a0-a1/a5,-(sp)
 snd_para:rts
 ini_fm: dc.b    $22,0,$24,254,$25,2,$27,$15,$2b,$80,$28,0,$28,1,$28,2,$28,4,$28,5,$28,6,$b4,$c0,0
         even
+        endif
 libres: movem.l d0/a0,-(sp)
         lea     s_can(a5),a0
-        moveq   #4,d0
+        moveq   #NCAN-1,d0
 .a:     move.w  #-1,cPIS(a0)
         st      cVOZ(a0)
         st      cVOL(a0)
@@ -210,7 +224,9 @@ snd_sigue:
         move.w  (sp)+,d5
         dbra    d5,.t
         bsr     mezcla
+        if 1-SUB
         lea     VDPC,a5
+        endif
         rts
 
 tic:    lea     s_cola(a5),a2
@@ -356,7 +372,12 @@ compas: moveq   #0,d0
         moveq   #1,d0
         rts
 ; d1.b = lo que el Z80 de la placa contaba al otro procesador, y lo que este dejaba al juego
-mensaje:move.b  d1,$ffffedfc.w
+mensaje:
+        if SUB
+        bra     avisa                   ; los cuenta el procesador principal (cd_sonido)
+        endif
+        if 1-SUB
+msj:    move.b  d1,$ffffedfc.w
         clr.b   $ffffedfd.w
         tst.b   d1
         bmi.s   .a
@@ -373,6 +394,7 @@ mensaje:move.b  d1,$ffffedfc.w
         moveq   #24,d0
 .b:     move.w  d0,$ffffe122.w
         rts
+        endif
 
 ; ---------------------------------------------------------------- ordenes
 ordenes:moveq   #0,d0
@@ -459,14 +481,20 @@ calla:  movem.l d0-d2/a0/a6,-(sp)
 .a:     clr.l   (a0)+
         dbra    d0,.a
         lea     s_voz(a5),a0
-        moveq   #2,d0
+        moveq   #NVOZ-1,d0
 .v:     clr.w   vN(a0)
+        if SUB
+        clr.b   vFIN(a0)
+        endif
         lea     TVOZ(a0),a0
         dbra    d0,.v
+        if SUB
+        bsr     todas_off
+        endif
         clr.w   s_pr1(a5)
         clr.b   s_c1(a5)
         clr.b   s_c2(a5)
-        moveq   #4,d0
+        moveq   #NCAN-1,d0
 .c:     move.w  d0,d2
         bsr     tecla0
         bsr     corta1
@@ -519,6 +547,7 @@ corta1: movem.l d0/d1,-(sp)
         bsr     wfm
         movem.l (sp)+,d0/d1
         rts
+        if 1-SUB
 ; a la RAM del Z80 de 8 en 8 para no parar el DAC
 vuelca_fm:
         lea     s_cola(a5),a0
@@ -569,6 +598,7 @@ vuelca_fm:
 .nada:  lea     s_cola(a5),a2
         rts
 
+        endif
 ; ---------------------------------------------------------------- pista FM
 fm:     subq.b  #1,DU(a6)
         beq.s   .ev
@@ -707,7 +737,7 @@ reparte:moveq   #0,d6
         move.w  d2,d5
 .s:     lea     TCAN(a0),a0
         addq.w  #1,d2
-        cmpi.w  #5,d2
+        cmpi.w  #NCAN,d2
         bne.s   .l
         move.w  d5,d2
         bmi.s   .nada
@@ -1191,6 +1221,7 @@ q_f2:   clr.b   s_c2(a5)
 q_finA: clr.b   s_pr1(a5)
 q_fin:  addq.l  #4,sp
         clr.b   (a6)
+        if 1-SUB
 vozoff: bsr.s   mivoz
         bmi.s   .r
         clr.w   vN(a0)
@@ -1428,3 +1459,6 @@ decodifica:
         addi.l  #16,d2
 .calla: lea     ceros(pc),a0
         bra     .muda
+        else
+        include "pcmcd.s"
+        endif

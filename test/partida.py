@@ -1,7 +1,7 @@
 """partida.py: juega una fase (0-12) en la ROM convertida con un piloto al azar y energia infinita."""
 import sys,os,random,pickle;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from md import *
-TR=os.environ.get('MWTRAB','/home/user/mw/trab');ROM=os.environ.get('MWROM','/home/user/mw/mw.bin')
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));TR=os.environ.get('MWTRAB',R+'/build');ROM=os.environ.get('MWROM',R+'/moonwalker.md')
 class Partida:
     def __init__(s,fase,semilla=1,dios=1,rom=ROM):
         d=bytearray(open(rom,'rb').read());T=0x1b866;d[T:T+2]=d[T+2*fase:T+2*fase+2]
