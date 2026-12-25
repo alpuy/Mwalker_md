@@ -45,6 +45,10 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 - **Antes de arreglar un parpadeo, mira la lista del juego original.** Parte es suyo: aquí, el personaje herido y los
   fantasmas salen un cuadro sí y otro no también en la placa.
 - Lo que tiene que pasar por detrás de una pared: prioridad baja en el sprite, alta en esos tiles.
+- **Más niveles de prioridad que los dos del VDP:** repite como sprites de 1x1, por delante del objeto, las casillas del fondo que lo
+  tapan. Los tiles ya están en VRAM: basta copiar la palabra de la tabla de nombres. Ponle un tope para que no gasten la lista.
+- **Para comprobar las capas, no compares colores.** Da a cada objeto una paleta propia en la placa de referencia y mira, píxel a
+  píxel, si el dueño es el mismo en la consola. Vuelve a dibujar con todos delante para saber qué debería verse de cada uno.
 
 ## Colores
 

@@ -182,6 +182,12 @@ elige:  movem.l d2-d7/a2-a4/a6,-(sp)
         move.b  d2,(a2)+
         bra     .a
 .b:     subi.w  #79,d7                  ; sobran
+        move.w  d7,d0
+        neg.w   d0
+        bpl.s   .b1
+        moveq   #0,d0
+.b1:    move.w  d0,R_V+v_masc.w
+        tst.w   d7
         ble.s   .f
         move.b  #40,R_V+v_apur.w
         move.l  sp,a3
@@ -311,7 +317,7 @@ sat_vdp:
         lea     -16(sp),sp
         move.l  sp,a3
         clr.w   4(a3)
-        move.w  #$80,8(a3)
+        move.w  #$c0,8(a3)              ; por delante de los dos fondos ($E42001 = 6)
         moveq   #3,d5
 .cod:   moveq   #0,d4
 .uno:   lea     $6e0(a5),a4
@@ -437,10 +443,21 @@ un_sprite:
         beq.s   .dos
         bhi.s   .alto
         bra     .uno
-.dos:   move.w  R_V+v_esc.w,d1          ; en la cueva el fondo tiene paredes con prioridad: delante de ellas salvo que algo de A tape
+.dos:
+        if SUB
+        btst    #2,R_V+v_marc+1.w       ; fase 10: los ataudes llevan prioridad y nadie mas pasa por detras
+        else
+        cmpi.b  #10,$ffffe126.w
+        seq     d1
+        tst.b   d1
+        endif
+        bne.s   .alto
+        move.w  R_V+v_esc.w,d1          ; en la cueva el fondo tiene paredes con prioridad: delante de ellas salvo que algo de A tape
+        beq.s   .cue
+        cmpi.w  #1,d1                   ; y en la ronda 3, los marcos de las puertas
         beq.s   .cue
         cmpi.w  #4,d1
-        bne.s   .p2
+        bne     .p2
 .cue:   bsr     tapa
         tst.w   d1
         bmi.s   .p2
@@ -463,7 +480,10 @@ un_sprite:
 .uno:   cmpi.b  #178,15(a3)             ; el rotulo y la puerta no asoman por encima de las vinetas
         beq.s   .vin
         cmpi.b  #142,15(a3)
-        bne.s   .p2
+        beq.s   .pue
+        cmpi.b  #164,15(a3)             ; y el buzon de la ronda 2
+        bne.s   .mas
+.pue:
         if SUB
         btst    #1,R_V+v_marc+1.w
         beq     .sale
@@ -480,9 +500,12 @@ un_sprite:
         movem.l (sp)+,d0/d3
         bmi     .sale
         endif
-.vin:   bsr     tapa
-        andi.w  #$7ff,d2
-        bne     .sale
+.vin:   bsr     mascara
+        bcs     .sale                   ; tan tapado que no caben las casillas
+        bra.s   .p2
+.mas:   cmpi.b  #105,15(a3)             ; lo de dentro de los ataudes: ya los tapa la prioridad del fondo
+        beq.s   .p2
+        bsr     mascara
 .p2:    move.w  d0,d2                   ; casi siempre esta donde dice su pista
         lsr.w   #5,d2
         andi.w  #127,d2
@@ -654,6 +677,91 @@ un_sprite:
         cmp.w   R_V+v_cdro.w,d0
         bne     .otra
 .sale:  movem.l (sp)+,a3-a5
+        rts
+; prioridad 0 o 1: en la placa lo tapa el plano A. Aqui los sprites van siempre delante del fondo sin prioridad, asi que las casillas del
+; plano A que caen encima se repiten como sprites de 1x1 por delante del suyo. v_t1, v_t2 = y, x; d4, d5 = ancho, alto
+mascara:movem.l d0-d7/a0-a2,-(sp)
+        move.w  R_V+v_t2.w,d0
+        move.w  d0,d2
+        add.w   d4,d2
+        cmpi.w  #320,d2
+        ble.s   .a
+        move.w  #320,d2                 ; derecha
+.a:     tst.w   d0
+        bpl.s   .b
+        moveq   #0,d0
+.b:     move.w  R_V+v_t1.w,d1
+        move.w  d1,d3
+        add.w   d5,d3
+        cmpi.w  #224,d3
+        ble.s   .c
+        move.w  #224,d3                 ; abajo
+.c:     tst.w   d1
+        bpl.s   .d
+        moveq   #0,d1
+.d:     moveq   #7,d6                   ; a la rejilla del plano
+        move.w  R_V+v_wx.w,d7
+        add.w   d0,d7
+        and.w   d7,d6
+        sub.w   d6,d0
+        lsr.w   #2,d7
+        andi.w  #$7e,d7
+        moveq   #7,d6
+        move.w  R_V+v_wy.w,d5
+        add.w   d1,d5
+        and.w   d5,d6
+        sub.w   d6,d1
+        lsl.w   #4,d5
+        andi.w  #$f80,d5
+        if SUB
+        lea     W_NOM,a1
+        else
+        lea     R_NOM,a1
+        endif
+        move.w  R_V+v_nsp.w,d4
+        movea.w d0,a2
+.f:     cmp.w   d3,d1
+        bge.s   .z
+        move.w  a2,d0
+        move.w  d7,-(sp)
+.g:     cmp.w   d2,d0
+        bge.s   .h
+        move.w  d5,d6
+        add.w   d7,d6
+        move.w  (a1,d6.w),d6
+        ble.s   .i                      ; vacia, o ya con prioridad
+        if SUB
+        tst.w   R_V+v_masc.w
+        beq.s   .i
+        subq.w  #1,R_V+v_masc.w
+        else
+        cmpi.w  #48,d4
+        bcc.s   .i
+        endif
+        addq.w  #1,d4
+        move.w  d1,(a6)
+        addi.w  #128,(a6)+
+        move.w  d4,(a6)+
+        move.w  d6,(a6)+
+        move.w  d0,(a6)
+        addi.w  #128,(a6)+
+.i:     addq.w  #8,d0
+        addq.w  #2,d7
+        andi.w  #$7e,d7
+        bra.s   .g
+.h:     move.w  (sp)+,d7
+        addq.w  #8,d1
+        addi.w  #$80,d5
+        andi.w  #$f80,d5
+        bra.s   .f
+.z:     move.w  d4,R_V+v_nsp.w
+        if SUB
+        cmpi.w  #1,R_V+v_masc.w         ; C = lleno
+        else
+        moveq   #47,d0
+        cmp.w   d4,d0
+        endif
+        movem.l (sp)+,d0-d7/a0-a2
         rts
 ; que hay del plano A donde cae el sprite: d1 bit 15 = algo con prioridad en su mitad de abajo; d2 = casilla del centro
 tapa:   movem.l d0/d3/d6/a1-a2,-(sp)

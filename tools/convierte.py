@@ -33,6 +33,7 @@ def lee_pesos(d,f="/pesos.txt"):
 def tile4(px):
     """(n,8,8) de 0-15 -> octetos"""
     p=np.asarray(px,'u1');return (p[:,:,0::2]<<4|p[:,:,1::2]).astype('u1').reshape(len(p),32)
+QUICIO={0x15d4,0x15f3,0x15f4,0x15fb,0x1604,0x161a,0x161b,0x1621,0x1622,0x1627}  # ronda 3: el marco de las puertas, delante de quien sale
 MAXT=4543                                       # R_RAN llega hasta R_REF: 4544 tiles por escena, contando el vacio
 def cabe(T,maps,CF):
     """si una escena pasa de MAXT tiles, une los que se ven casi igual en todas las fases de la ronda"""
@@ -232,10 +233,11 @@ def convierte(dirb,usos,base,log=print):
             M=np.zeros(8192,'u2');cs=sorted(cod[q])
             for c in cs:
                 p=c>>6&127;C=np.array([rgb(x) for x in P[p]]);ln=linea(('t',p),C,np.ones(8));lut=casi[('t',p)].copy() if k<5 and ('t',p) in casi else asig(C,ln)
-                par=q==1 and k in(0,4) and (p in PAR or c in PARC)
+                par=q==1 and (k in(0,4) and (p in PAR or c in PARC) or k==1 and c in QUICIO)
                 if q==0 or par and C[0].sum()<60:lut[0]=0
                 d=tile4(lut[px(c)][None])[0].tobytes()
                 if d not in ti:ti[d]=len(T);T.append(d)
+                if q==0 and k==3 and 0x1ccc<=c<=0x1dd3:par=1                     # los ataudes de la fase 10: delante de lo que llevan dentro
                 M[c]=ti[d]|(ln<<13|par<<15 if ti[d] else 0)
             maps.append(M if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
         if k<5:

@@ -69,14 +69,18 @@ Una escena no puede pasar de 4.544 tiles (`R_RAN`): si pasa, `cabe` une los que 
 
 En la placa el último sprite de la lista tapa a los demás; en la consola, el primero: el motor recorre la lista al revés.
 Los de prioridad 0 (puertas y quien sale por ellas) van en huecos del fondo; en la cueva
-las paredes del plano B (`datos/paredes.txt`) llevan prioridad y los tapan.
+las paredes del plano B (`datos/paredes.txt`) llevan prioridad y los tapan. En la ronda 3 lo hacen los marcos de las puertas
+(`QUICIO`) y en la fase 10 los ataúdes del plano A.
+A los de prioridad 0 y 1 los tapa además el plano A: `mascara` repite sus casillas como sprites de 1x1 por delante del objeto. Solo
+usa los sprites que sobran (`v_masc`; sin Mega CD, hasta 48), para no quitar a nadie.
 
 Si no caben los 80 sprites, sin Mega CD el motor alterna en cuadros pares e impares los destellos y, si no basta, lo demás
 salvo Michael y el marcador (`v_apur`). Con Mega CD, `elige` cuenta las piezas que se verán y quita solo las que sobran:
 primero sombras, el foco del baile y una de cada dos llamas en fila, siempre las mismas; después, por turno, lo pequeño.
 
 La placa lleva además un VDP como el de la Mega Drive, que solo usa sprites: niños cautivos, sus anillos y el HELP! (14
-cuadros, `$6BC7C`). `g_svdp` los apunta y `sat_vdp` los pone detrás de los demás.
+cuadros, `$6BC7C`). `g_svdp` los apunta y `sat_vdp` los pone detrás de los demás y por delante de los
+dos fondos: el juego escribe 6 en el registro de mezcla (`$E42001`).
 
 Si los dibujos pasan de `MAXSPR`, las versiones de color más parecidas de un mismo cuadro comparten datos.
 

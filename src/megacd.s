@@ -166,7 +166,10 @@ cd_sprites:
         tst.w   d0
         bmi.s   .m2
 .m1:    addq.w  #2,d4
-.m2:    move.w  d4,wMAR(a4)
+.m2:    cmpi.b  #10,$ffffe126.w
+        bne.s   .m3
+        addq.w  #4,d4                   ; bit 2, fase 10
+.m3:    move.w  d4,wMAR(a4)
         ; lo que ha cambiado del plano A
         move.l  R_CDFI.w,d4
         beq.s   .c

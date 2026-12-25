@@ -43,6 +43,7 @@ v_rota  rs.w 1
 v_foco  rs.w 1                  ; cuadros que lleva escondido el foco del baile, y sus piezas
 v_fopz  rs.w 1
 v_marc  rs.w 1
+v_masc  rs.w 1                  ; sprites que sobran para tapar con casillas
 v_wx    rs.w 2
 v_wy    rs.w 2
 
