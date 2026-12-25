@@ -1,0 +1,51 @@
+# Cómo está hecho
+
+## Mapa de la ROM
+
+| Direcciones | Contenido |
+|---|---|
+| `$000000-$07FFFF` | programa original descifrado y parcheado (cabecera nueva en `$0-$3FF`) |
+| `$080000-$085FFF` | motor (`src/motor.s`, `src/sonido.s`) |
+| `$086000-` | datos convertidos: tiles, tablas, pantallas, sprites y muestras |
+
+El programa usa la RAM `$FFC000-$FFFFFF`, igual que en la placa. El motor usa `$FF0000-$FFBFFF`. Los operandos que
+apuntaban al hardware (texto `$410000`, paleta `$840000`, puertos `$E400xx`...) se llevan a copias en RAM
+(`construye.py`, `programa`), y las rutinas que dibujaban se sustituyen por ganchos `g_*` del motor (`parchea`).
+
+## Fondos
+
+La placa tiene 16 pantallas de 64x32 en RAM. Aquí cada una es un puntero: a una pantalla de la ROM, en bloques de 4x4
+casillas, o a una de las cuatro que caben en RAM, que se crean al escribir en ellas. Hay diez *escenas* (`tools/convierte.py`):
+las cinco rondas, título, retratos, dos pantallas sueltas y el paisaje del final. Cada una tiene sus tiles y sus tablas de
+código original a tile. El motor sube a la VRAM solo los tiles visibles y los suelta con un contador de usos.
+
+El texto del final ocupa ocho pantallas; cada una se escribe cuando va a entrar (`g_texpag`).
+
+## Sprites y colores
+
+Los 1.855 cuadros se parten en sprites de Mega Drive en la conversión, con una versión por cada combinación de colores.
+Las líneas 0 y 1 son de la ronda, y la 2 y la 3 comunes. Cada color de fondo sigue a una entrada de la paleta original,
+así que los fundidos y ciclos de los fondos funcionan.
+
+## Sonido
+
+El secuenciador del Z80 original está rehecho en 68000 y lee las secuencias originales. El Z80 de la consola solo reparte
+escrituras al YM2612 y mezcla tres voces en el DAC, al ritmo del temporizador A. Las muestras van en DPCM de 4 bits.
+
+## Tablas de uso
+
+`datos/usos.txt` apunta qué códigos de fondo y qué cuadros con qué paleta pide el juego: solo se convierte eso. Si
+faltara algo, se vería un hueco en el fondo o un sprite con colores de otro. Se amplía jugando con las pruebas.
+
+## Pruebas
+
+Necesitan el núcleo libretro de Genesis Plus GX con unas funciones añadidas para leer VRAM y registros (`retro_esp`), que
+no está incluido; `MWNUC` dice dónde está, `MWROM` la ROM y `MWTRAB` la carpeta de trabajo.
+
+| Guion | Qué hace |
+|---|---|
+| `test/partida.py` | juega una fase con un piloto al azar |
+| `test/casillas.py` | compara cada casilla visible con la que toca, hasta el último píxel del tile en VRAM |
+| `test/cobertura.py 11 1800` | juega las 13 fases y añade a `usos.txt` lo que falte |
+| `test/final.py` | lo mismo con el final del juego y la derrota |
+| `test/prueba_asm.py` | ensamblador |

@@ -75,14 +75,13 @@ v_mon   rs.w 1
 v_perd  rs.w 1
 v_t1    rs.w 1
 v_t2    rs.w 1
-v_t3    rs.w 1
-v_t4    rs.w 1
 v_paso  rs.w 1
-v_snd   rs.w 1
 v_sattx rs.w 1                  ; cambio algun texto
 v_orig  rs.l 4                  ; pantalla de ROM de la que salio cada copia
 v_haysu rs.w 2                  ; hay filas marcadas en cada plano
 v_colo  rs.w 64                 ; colores montados
+v_nue   rs.w 1                  ; tiles nuevos en el redibujado en marcha
+v_final rs.w 1                  ; primera parte del final
 v_total rs.w 0
 ; colores de las lineas 0 y 1 al principio; las otras dos son fijas y se cargan con la escena
 
@@ -983,17 +982,23 @@ que_escena:
 .a:     cmp.b   (a0)+,d1
         beq.s   .si
         addq.w  #1,d0
-        cmpi.w  #9,d0
+        cmpi.w  #10,d0
         bcs.s   .a
         moveq   #-1,d0
         rts
 .si:    tst.w   d0
         bne.s   .f
         cmpi.b  #4,$ffffe118.w
-        bne.s   .f
+        bne.s   .g
         moveq   #4,d0
-.f:     rts
-.t:     dc.b    $03,$01,$65,$02,$ff,$04,$46,$43,$62,0
+        rts
+.f:     cmpi.w  #5,d0                   ; principio del final: el paisaje, con colores propios (escena 9)
+        bne.s   .g
+        tst.w   R_V+v_final.w
+        beq.s   .g
+        moveq   #9,d0
+.g:     rts
+.t:     dc.b    $03,$01,$65,$02,$ff,$04,$46,$43,$62,$05
         even
 fondo:  btst    #1,$ffffe088.w
         bne.s   .enc
@@ -1101,6 +1106,7 @@ fondo:  btst    #1,$ffffe088.w
 cambia: lea     R_V.w,a1
         clr.w   v_camb(a1,d7.w)
         move.w  R_V+v_falta.w,-(sp)
+        clr.w   R_V+v_nue.w
         move.w  #1,R_V+v_inm.w
         move.w  v_wx(a1,d7.w),d0
         lsr.w   #3,d0
@@ -1650,7 +1656,14 @@ celdas: move.l  R_V+v_map.w,a2
         dbra    d7,.c
         rts
 .nueva: move.w  R_V+v_libre.w,d4
-        beq.s   .sin
+        beq     .sin
+        tst.w   R_V+v_inm.w
+        beq.s   .nn
+        addq.w  #1,R_V+v_nue.w
+        cmpi.w  #160,R_V+v_nue.w        ; casi todo cambia: mejor a oscuras que con tiles mezclados
+        bne.s   .nn
+        move.w  #$8134,VDPC
+.nn:
         move.w  (a6,d4.w),R_V+v_libre.w
         move.w  d1,(a6,d4.w)
         move.w  d4,(a3,d1.w)
@@ -1665,10 +1678,10 @@ celdas: move.l  R_V+v_map.w,a2
         moveq   #16,d2
         bsr     envia
         movem.l (sp)+,d0/a5
-        bra.s   .hay
+        bra     .hay
 .sin:   addq.w  #1,R_V+v_falta.w
         moveq   #0,d3
-        bra.s   .pon
+        bra     .pon
 
 ; filas cambiadas por el juego (hasta 5 por cuadro) y repaso continuo de una mas
 sucias: lea     R_V.w,a1
@@ -2333,6 +2346,46 @@ g_letrero: movem.l d2-d3/a1/a4,-(sp)
         bclr    #0,d0
         move.l  d0,a0
         movem.l (sp)+,d2-d3/a1/a4
+        rts
+; $99D6: empieza el final del juego. $9ABC: se lo saltan con un boton
+g_final: move.w #1,R_V+v_final.w
+        bclr    #1,$ffffe088.w
+        rts
+g_finsal: clr.w R_V+v_final.w
+        bclr    #1,$ffffe088.w
+        rts
+; $A142: el texto del final ocupa ocho pantallas ($AAE4) y aqui solo caben cuatro en RAM: cada una se escribe cuando va a entrar
+g_texini: clr.w R_V+v_final.w
+        move.w  #4,d2
+; $A1E4: d2 = pantalla que queda arriba -> d2 = pareja para el registro
+g_texpag: movem.l d0-d1/d3/a0-a1/a4,-(sp)
+        move.w  d2,d3
+        addq.w  #1,d3
+        andi.w  #15,d3
+        moveq   #0,d0
+        move.w  d3,d0
+        move.l  #pag_cero,d1
+        bsr     p_pon                   ; limpia por si es de una vuelta anterior
+        lea     $aae4,a0
+.a:     tst.w   (a0)
+        bmi.s   .fin
+        move.w  2(a0),d0
+        rol.w   #4,d0
+        andi.w  #15,d0
+        cmp.w   d3,d0
+        beq.s   .si
+        moveq   #0,d0
+        move.b  4(a0),d0
+        lea     7(a0,d0.w),a0           ; desplazamiento, cuenta y n+1 letras, a par
+        move.l  a0,d0
+        bclr    #0,d0
+        move.l  d0,a0
+        bra.s   .a
+.si:    bsr     g_letrero
+        bra.s   .a
+.fin:   lsl.w   #8,d3
+        add.w   d3,d2
+        movem.l (sp)+,d0-d1/d3/a0-a1/a4
         rts
 ; $155CA: la pantalla 7 = 8 filas vacias y la 0 desde la fila 23
 g_sube0: move.l a2,-(sp)

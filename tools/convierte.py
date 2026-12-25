@@ -1,10 +1,10 @@
 """convierte.py: graficos de la recreativa -> datos para la Mega Drive.
-   escena = juego de tiles, tablas codigo->tile y colores; 0-4 las rondas, 5 titulo, 6 retratos, 7 y 8 pantallas sueltas."""
+   escena = juego de tiles, tablas codigo->tile y colores; 0-4 las rondas, 5 titulo, 6 retratos, 7 y 8 pantallas sueltas, 9 paisaje del final."""
 import struct,os,collections,pickle,hashlib,numpy as np
 from multiprocessing import Pool
 import cuadros,colores
 from fondos import *
-ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62]
+ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62,0x04]
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*v)
 def lee_usos(f):
     fo=collections.defaultdict(set);so=set();cu=collections.defaultdict(dict)
@@ -62,11 +62,15 @@ def convierte(dirb,usos,base,log=print):
     GL={}
     for p in com:
         c=PS(p);wt=gg[p];ln=int(np.argmin([(colores.dist(c,l).min(1)*wt).sum() for l in LL]));GL[p]=(ln+2,tuple(int(x) for x in colores.dist(c,LL[ln]).argmin(1)+1))
-    S=Datos(base);spal={};esc=[];np_=B.paleta
+    S=Datos(base);spal={};esc=[];MP=[];np_=B.paleta
     for k,ep in enumerate(ESC):
         P=B.paleta(ep);b=B.banco(ep);li=2 if k<5 else 3                 # lineas propias de la escena
         if k>4:P[0,0]=0
+        if k==5:P[64:68]=np.frombuffer(r[0xb1be:0xb1fe],'>u2').reshape(4,8)        # letras del texto del final
         h=np.zeros((128,8));cod=[set(fo[(k,0)]),set(fo[(k,1)])]
+        if k==5:                                                       # texto del final ($AAE4): desplazamiento, cuenta, letras
+            a=0xaae4
+            while B.W(a)<0x8000:n=r[a+4]+1;cod[0]|={0x1000+c for c in r[a+5:a+5+n]};a+=5+n+1&~1
         for st in(RONDAS[k][1] if k<5 else ()):
             fgp,bgp=B.region(st) if not(st==0x402) else (set(),set())
             for p,(a,v) in B.paginas(st).items():
@@ -87,7 +91,7 @@ def convierte(dirb,usos,base,log=print):
             if h[p].sum():G.append((np.array([rgb(x) for x in P[p]]),h[p]/hs));Q.append(('t',p))
         t=sum(x.sum() for p,x in gs[k].items()) or 1
         for p,wt in gs[k].items():
-            if wt.sum():G.append((PS(p),wt/t*.8));Q.append(('s',p))
+            if wt.sum():G.append((PS(p),wt/t*(3 if k==9 else .8)));Q.append(('s',p))
         fe=[[2,3] if q[0]=='s' and k<5 and q[1] in com else None for q in Q]
         e,LN,a=colores.mejor(G,li,LL[li-2:],fe,n=24,pool=pool)
         # el orden de los colores se elige para que la paleta de sprites con mas datos valga con los dibujos comunes
@@ -105,7 +109,7 @@ def convierte(dirb,usos,base,log=print):
             for x,i in zip([x for x in range(15) if x not in puesto],resto):sale[x]=ne[i]
             LN[ln]=sale;fijo[p]=g
         # cada color de las lineas 0 y 1 sigue a una entrada de la paleta original (fundidos y ciclos de color)
-        desc=[];ent=[(p*8+i,G[j][0][i],G[j][1][i],a[j]) for j,(q,p) in enumerate(Q) if q in 'tx' for i in range(8) if G[j][1][i]>0]
+        desc=[];ent=[(p*8+i,G[j][0][i],G[j][1][i],a[j]) for j,(q,p) in enumerate(Q) if q in 'tx' and not(k==5 and 64<=p<68) for i in range(8) if G[j][1][i]>0]
         for ln in range(li):
             cand=[x for x in ent if x[3]==ln] or ent;E=np.array([x[1] for x in cand],float);ww=np.array([x[2] for x in cand])
             for i in range(15):
@@ -128,7 +132,7 @@ def convierte(dirb,usos,base,log=print):
                 d=tile4(lut[px(c)][None])[0].tobytes()
                 if d not in ti:ti[d]=len(T);T.append(d)
                 M[c]=ti[d]|(ln<<13 if ti[d] else 0)
-            maps.append(S.pon(M.astype('>u2').tobytes()))
+            maps.append(S.pon(M.astype('>u2').tobytes()) if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
         for p in gs[k]:
             if gs[k][p].sum():spal[(k,p)]=(lin[('s',p)],tuple(fijo[p])) if p in fijo else (lin[('s',p)],tuple(int(x) for x in asig(PS(p),lin[('s',p)])))
         tx=bytearray();tl=[]
@@ -136,10 +140,18 @@ def convierte(dirb,usos,base,log=print):
             C=np.array([rgb(x) for x in P[c]]);ln=3;l=asig(C,ln);l[0]=0;l=[*l,*l];tl.append(ln<<13)
             tx+=bytes(int(l[i>>4])<<4|int(l[i&15]) for i in range(256))
         at=S.pon(b''.join(T),dma=False,al=32);cr=S.pon(W(*[x if x&0x8000 else x*2 for x in desc]))
-        esc.append(L(at,maps[0],maps[1],cr,S.pon(tx),S.pon(W(*tl)))+W(len(T))+bytes(6))
+        esc.append([at,maps,cr,S.pon(tx),S.pon(W(*tl)),len(T)])
         eb=sum((colores.dist(G[i][0],LN[a[i]]).min(1)*G[i][1]).sum() for i in range(len(G)) if Q[i][0]=='t')
         log('escena %d: %d tiles, error de fondo %.1f'%(k,len(T),eb**.5))
-    S.pon(b''.join(esc),'d_escenas')
+    # tablas de las pantallas fijas: casi vacias, se solapan donde no se molestan (la casilla 0 es siempre 0)
+    N=8192;v=np.zeros(N*len(MP)+N,'u2');fijo_=np.zeros(len(v),bool);sit=[0]*len(MP);tope=0
+    for i in sorted(range(len(MP)),key=lambda i:-len(MP[i][1])):
+        M,cs=MP[i];c=np.array(sorted({0,*cs}))
+        for o in range(0,len(v)-N):
+            if (~fijo_[o+c]|(v[o+c]==M[c])).all():break
+        v[o+c]=M[c];fijo_[o+c]=True;sit[i]=o;tope=max(tope,o+int(c[-1])+1)
+    am=S.pon(v[:tope].astype('>u2').tobytes());log('tablas de pantallas fijas: %d octetos en lugar de %d'%(tope*2,N*2*len(MP)))
+    S.pon(b''.join(L(a,*(m if k<5 else [am+2*sit[x] for x in m]),*q)+W(n)+bytes(6) for k,(a,m,*q,n) in enumerate(esc)),'d_escenas')
     # --- pantallas en bloques de 4x4
     bl={};bd=bytearray();pg=[];ya={}
     for k in range(5):

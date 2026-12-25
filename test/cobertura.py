@@ -7,7 +7,7 @@ from multiprocessing import Pool
 def mira(m,v,C,F,Z,vacio):
     S=m.sim;V=lambda n:0xffffb280+S[n]
     e=m.w(V('v_esc'))
-    if e>8 or not m.w(V('v_ver')):return
+    if e>9 or not m.w(V('v_ver')):return
     tab=m.L(V('v_tab'));L=lambda a:int(v.rom[a//2])<<16|int(v.rom[a//2+1])
     for k in(0,1):
         mp=v.rom[L(tab+4+4*k)//2:][:8192];reg=m.w(V('v_reg')+2*k);wx=m.w(V('v_wx')+2*k);wy=m.w(V('v_wy')+2*k)
