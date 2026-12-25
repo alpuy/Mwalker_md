@@ -44,12 +44,27 @@ class Placa:
         for g in range(n):
             k=s.W(a);a+=2
             for _ in range(k):
-                o,w,h=s.S(a),s.W(a+2),s.W(a+4);a+=6
+                o,w,h,b=s.S(a),s.W(a+2),s.W(a+4),s.W(a+6);a+=8
                 for j in range(h+1):
-                    b=s.W(a);a+=2
                     for i in range(w+1):C[(base+g,(o>>1)+j*64+i)]=b+r[a]&0xffff;a+=1
                 a+=a&1
         return C,a
+def listas(B):
+    """pantallas que el juego compone con rectangulos sobre una pagina lisa: [(ronda o None, direccion del primer rectangulo, codigo de fondo, final, 2048 palabras)]"""
+    o=[]
+    def una(k,a,f):
+        C,fin=B.bloques(a);v=np.full(2048,f,'u2')
+        for (_,q),w in C.items():
+            if 0<=q<2048:v[q]=w
+        o.append((k,a+2,f,fin,v));return fin
+    def grupo(k,a,quita=0):
+        n=B.W(a)-quita;a+=2
+        for _ in range(n):a=una(k,a,0)
+        return a
+    una(None,0x2510e,0x4c0)
+    for k in range(5):una(k,grupo(k,B.L(B.L(0x838a+4*k))),0)              # vinetas del principio de cada ronda ($76E6)
+    grupo(None,0x2a584,1);una(None,0x2c3f6,0)
+    return o
 def rgb5(v):return(v<<1&0x1e|v>>12&1,v>>3&0x1e|v>>13&1,v>>7&0x1e|v>>14&1)
 def rgb(v):return np.array(rgb5(int(v)))*255/31
 MDN=np.array([0,52,87,116,144,172,206,255])                                   # salida real del VDP

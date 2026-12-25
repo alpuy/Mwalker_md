@@ -585,8 +585,30 @@ g_descomp:
 .no:    movem.l (sp)+,d0-d1/a0
         jmp     $200ce
 ; $7B40: d1+1 rectangulos de la lista a0 sobre a2
-g_rect: movem.l d2-d7/a3-a6,-(sp)
-        moveq   #0,d7
+g_rect: movem.l d0/d2-d7/a3-a6,-(sp)
+        move.l  a2,d0                   ; una lista conocida sobre una pagina lisa ya esta compuesta en la ROM
+        rol.w   #4,d0
+        andi.w  #15,d0
+        move.w  d0,d2
+        lsl.w   #2,d2
+        lea     R_PTR.w,a3
+        move.l  (a3,d2.w),d3
+        lea     d_listas,a4
+.l:     move.l  (a4)+,d4
+        beq.s   .no
+        cmp.l   a0,d4
+        bne.s   .o
+        cmp.l   (a4),d3
+        beq.s   .si
+.o:     lea     12(a4),a4
+        bra.s   .l
+.si:    move.l  8(a4),d1
+        bsr     p_pon
+        move.l  4(a4),a0
+        moveq   #-1,d1
+        movem.l (sp)+,d0/d2-d7/a3-a6
+        rts
+.no:    moveq   #0,d7
 .r:     move.l  a2,a1
         adda.w  (a0)+,a1
         move.w  (a0)+,d2                ; ancho-1
@@ -606,7 +628,7 @@ g_rect: movem.l d2-d7/a3-a6,-(sp)
         beq.s   .p
         addq.l  #1,a0
 .p:     dbra    d1,.r
-        movem.l (sp)+,d2-d7/a3-a6
+        movem.l (sp)+,d0/d2-d7/a3-a6
         rts
 ; a1 = direccion de la placa ($40xxxx) -> a4 en RAM; marca la fila
 dir_ram: movem.l d0-d2/a0/a2,-(sp)

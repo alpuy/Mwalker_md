@@ -37,7 +37,7 @@ class Datos:
         if n:s.sym[n]=a
         return a
 def convierte(dirb,usos,base,log=print):
-    B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);pool=Pool()
+    B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);lis=listas(B);pool=Pool()
     F,D=cuadros.todos(r,open(dirb+'/sprites.bin','rb').read());nF=len(F)
     PS=lambda p:np.array([rgb(B.W(0x593a4+p*28+i*2)) for i in range(14)])
     hist=[np.bincount(D[k][1].ravel(),minlength=16)[1:15].astype(float) for k in F]
@@ -71,6 +71,11 @@ def convierte(dirb,usos,base,log=print):
                 for w_,m in zip(u,n):h[w_>>6&127]+=m*np.bincount(B.tp[b[w_>>10&7]*1024+(w_&0x3ff)].ravel(),minlength=8)
                 if p in fgp:cod[0]|=set(u.tolist())
                 if p in bgp or p not in fgp:cod[1]|=set(u.tolist())
+        for z,a,f,fin,v in lis:
+            if k<5 and (z==k or a==0x25110):
+                u,n=np.unique(v&0x1fff,return_counts=True);cod[0]|=set(u.tolist());cod[1]|=set(u.tolist())
+                for w_,m in zip(u,n):
+                    if w_ and w_!=f:h[w_>>6&127]+=2*m*np.bincount(B.tp[b[w_>>10&7]*1024+(w_&0x3ff)].ravel(),minlength=8)
         px=lambda c:B.tp[b[c>>10&7]*1024+(c&0x3ff)]
         for q in(0,1):
             for c in cod[q]:h[c>>6&127]+=.25*np.bincount(px(c).ravel(),minlength=8)*(np.arange(8)>0 if q==0 else 1)
@@ -124,6 +129,7 @@ def convierte(dirb,usos,base,log=print):
         for st in RONDAS[k][1]:
             for p,(a,v) in B.paginas(st).items():ya[a]=v
     ya[1]=np.zeros(2048,'u2');ya[2]=ya[1]+0x4c0
+    for i,z in enumerate(lis):ya[0x1000000+i]=z[4]
     for a,v in sorted(ya.items()):
         q=v.reshape(8,4,16,4).transpose(0,2,1,3).reshape(128,16);ix=[]
         for x in q:
@@ -131,7 +137,8 @@ def convierte(dirb,usos,base,log=print):
             if x not in bl:bl[x]=len(bl);bd+=x
             ix.append(bl[x])
         pg.append((a,W(*ix)))
-    S.pon(bd,'d_bloques');S.pon(pg[0][1],'pag_cero');S.pon(pg[1][1],'pag_4c0');S.pon(b''.join(L(a,S.pon(x)) for a,x in pg[2:])+L(0,0),'d_paginas');log('%d pantallas, %d bloques'%(len(pg),len(bl)))
+    S.pon(bd,'d_bloques');S.pon(pg[0][1],'pag_cero');S.pon(pg[1][1],'pag_4c0');S.pon(b''.join(L(a,S.pon(x)) for a,x in pg[2:] if a<0x1000000)+L(0,0),'d_paginas')
+    S.pon(b''.join(L(lis[a-0x1000000][1],S.sym['pag_4c0' if lis[a-0x1000000][2] else 'pag_cero'],lis[a-0x1000000][3],S.pon(x)) for a,x in pg if a>=0x1000000)+L(0),'d_listas');log('%d pantallas, %d bloques'%(len(pg),len(bl)))
     # --- sprites
     visto=collections.defaultdict(set)
     for (k,p),fs in cu.items():
