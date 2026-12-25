@@ -45,6 +45,7 @@ v_libre rs.w 1
 v_falta rs.w 1
 v_esc   rs.w 1                  ; escena montada (-1 ninguna)
 v_forz  rs.w 1                  ; hay que redibujar todo
+v_camb  rs.w 2                  ; plano que hay que redibujar entero (A, B)
 v_inm   rs.w 1                  ; envios inmediatos
 v_ver   rs.w 1                  ; pantalla encendida
 v_tab   rs.l 1                  ; ficha de la escena
@@ -56,7 +57,7 @@ v_wx    rs.w 2
 v_wy    rs.w 2
 v_flag  rs.w 1                  ; bit n: la pantalla n va entera con prioridad
 v_rama  rs.l 1                  ; dueno de cada pantalla modificable
-v_barr  rs.w 1
+v_barr  rs.w 2
 v_ntx   rs.w 1                  ; sprites de texto
 v_ftx   rs.w 1
 v_btx   rs.w 1
@@ -479,10 +480,6 @@ p_ram:  andi.w  #15,d0
         lsl.w   #4,d2
         adda.l  d2,a2                   ; destino
         move.l  a2,a3
-        move.w  d0,d1
-        lsl.w   #2,d1
-        lea     R_PTR.w,a1
-        move.l  a2,(a1,d1.w)
         cmpa.l  #$80000,a0
         bcs.s   .lineal
         ; por bloques de 4x4
@@ -510,13 +507,20 @@ p_ram:  andi.w  #15,d0
         dbra    d0,.l
 .fin:   move.l  a3,a0
         movem.l (sp)+,d0-d4/a1-a3
-        movem.l d1,-(sp)
+        ; el puntero se cambia al final: la interrupcion no debe ver una copia a medias
+        movem.l d1/a1,-(sp)
+        move.w  R_V+v_flag.w,d1
+        btst    d0,d1
+        beq.s   .np
+        bsr     p_alta
+.np:    move.w  d0,d1
+        lsl.w   #2,d1
+        lea     R_PTR.w,a1
+        move.l  a0,(a1,d1.w)
         move.w  R_V+v_flag.w,d1
         bclr    d0,d1
-        beq.s   .np
         move.w  d1,R_V+v_flag.w
-        bsr     p_alta
-.np:    movem.l (sp)+,d1
+        movem.l (sp)+,d1/a1
 .ya:    rts
 ; las 2048 casillas de a0 con prioridad
 p_alta: movem.l d0-d1/a0,-(sp)
@@ -698,6 +702,27 @@ g_dis0: movem.l d1-d6/a0-a2,-(sp)
         movem.l (sp)+,d1-d6/a0-a2
         move.b  $ffffed4a.w,d0
         andi.w  #$3f,d0
+        rts
+; $202E2: siguiente angulo del circulo de radio d5. El original da 65 por octavo a todos los radios: a los pequenos les sobran
+g_paso: moveq   #4,d0
+        btst    #1,$ffffe088.w          ; pantalla apagada: no hay nada que ver, directo a la copia final
+        beq.s   .fin
+        cmpi.w  #32,d5
+        bcc.s   .a
+        moveq   #8,d0
+        cmpi.w  #16,d5
+        bcc.s   .a
+        moveq   #16,d0
+        cmpi.w  #8,d5
+        bcc.s   .a
+        moveq   #32,d0
+.a:     adda.w  d0,a1
+        adda.w  d0,a2
+        lsr.w   #1,d0
+        sub.w   d0,d4
+        rts
+.fin:   moveq   #49,d5
+        moveq   #-1,d4
         rts
 ; $203B2: una casilla del fundido (d0 columna, d1 fila) en las dos parejas de pantallas
 g_casilla:
@@ -1027,7 +1052,7 @@ fondo:  btst    #1,$ffffe088.w
         eor.w   d4,d3
         andi.w  #15,d3
         beq.s   .mr
-        move.w  #1,R_V+v_forz.w
+        move.w  #1,v_camb(a1,d7.w)
 .mr:    lsr.w   #3,d1
         lsr.w   #3,d2
         ; salto de camara
@@ -1038,7 +1063,7 @@ fondo:  btst    #1,$ffffe088.w
         subi.w  #61,d3
         cmpi.w  #8,d3
         bcs.s   .s1
-        move.w  #1,R_V+v_forz.w
+        move.w  #1,v_camb(a1,d7.w)
 .s1:    move.w  d2,d3
         sub.w   v_fila(a1,d7.w),d3
         addi.w  #32,d3
@@ -1046,7 +1071,7 @@ fondo:  btst    #1,$ffffe088.w
         subi.w  #29,d3
         cmpi.w  #8,d3
         bcs.s   .s2
-        move.w  #1,R_V+v_forz.w
+        move.w  #1,v_camb(a1,d7.w)
 .s2:    addq.w  #2,d7
         cmpi.w  #4,d7
         bcs     .pl
@@ -1054,14 +1079,84 @@ fondo:  btst    #1,$ffffe088.w
         bne     redibuja
         moveq   #0,d7
 .mv:    move.w  d7,-(sp)
-        bsr     mueve
+        lea     R_V.w,a1
+        tst.w   v_camb(a1,d7.w)
+        beq.s   .mn
+        bsr     cambia
+        tst.w   d0
+        beq.s   .mt
+        addq.l  #2,sp                   ; no caben los tiles viejos y los nuevos a la vez
+        bra     redibuja
+.mn:    bsr     mueve
         bsr     sucias
-        move.w  (sp)+,d7
+.mt:    move.w  (sp)+,d7
         addq.w  #2,d7
         cmpi.w  #4,d7
         bcs.s   .mv
         move.w  #1,R_V+v_ver.w
 .nada:  rts
+
+; el plano d7 pasa a ensenar otra cosa: se redibuja sin apagar la pantalla, aprovechando los tiles comunes
+; -> d0 distinto de 0 si falto sitio
+cambia: lea     R_V.w,a1
+        clr.w   v_camb(a1,d7.w)
+        move.w  R_V+v_falta.w,-(sp)
+        move.w  #1,R_V+v_inm.w
+        move.w  v_wx(a1,d7.w),d0
+        lsr.w   #3,d0
+        move.w  d0,v_colu(a1,d7.w)
+        move.w  v_wy(a1,d7.w),d0
+        lsr.w   #3,d0
+        move.w  d0,v_fila(a1,d7.w)
+        bsr     plano
+        moveq   #29,d6
+.f:     movem.w d6-d7,-(sp)
+        lea     R_V.w,a1
+        move.w  v_fila(a1,d7.w),d1
+        add.w   d6,d1
+        andi.w  #63,d1
+        bsr     dib_fila
+        movem.w (sp)+,d6-d7
+        dbra    d6,.f
+        ; lo que queda fuera de la ventana nueva se suelta
+        lea     R_V.w,a1
+        move.w  v_colu(a1,d7.w),d3
+        addi.w  #42,d3
+        moveq   #21,d5
+.bc:    move.w  d3,d0
+        movem.w d3/d5,-(sp)
+        bsr     borra_col
+        movem.w (sp)+,d3/d5
+        addq.w  #1,d3
+        dbra    d5,.bc
+        lea     R_V.w,a1
+        move.w  v_fila(a1,d7.w),d3
+        addi.w  #30,d3
+        moveq   #1,d5
+.bf:    move.w  d3,d0
+        movem.w d3/d5,-(sp)
+        bsr     borra_fil
+        movem.w (sp)+,d3/d5
+        addq.w  #1,d3
+        dbra    d5,.bf
+        clr.w   R_V+v_inm.w
+        ; la tabla de nombres entera, a la vez que el desplazamiento nuevo
+        move.l  #R_NOM&$ffffff,d0
+        move.w  #VPLA,d1
+        tst.w   d7
+        beq.s   .a
+        addi.l  #$1000,d0
+        move.w  #VPLB,d1
+.a:     moveq   #0,d2
+        move.w  R_V+v_cola.w,a0
+        bsr     envia
+        cmpa.w  R_V+v_cola.w,a0
+        beq.s   .q
+        move.b  #8,3(a0)                ; $800 palabras
+.q:     move.w  (sp)+,d1
+        move.w  R_V+v_falta.w,d0
+        sub.w   d1,d0
+        rts
 
 ; prepara punteros del plano d7 (0 = A = FG, 2 = B = BG)
 plano:  move.w  d7,R_V+v_plano.w
@@ -1147,6 +1242,7 @@ redibuja:
         move.w  (sp)+,(a5)
         move.w  (sp)+,(a5)
         clr.w   R_V+v_forz.w
+        clr.l   R_V+v_camb.w
         move.w  #1,R_V+v_ver.w
         rts
 
@@ -1588,7 +1684,7 @@ sucias: lea     R_V.w,a1
         lea     64(a2),a2
 .a:     move.w  v_reg(a1,d7.w),d4
         move.w  #4,R_V+v_t1.w           ; filas por cuadro y plano
-        move.w  R_V+v_barr.w,d1         ; se empieza donde se quedo
+        move.w  v_barr(a1,d7.w),d1       ; se empieza donde se quedo
         moveq   #29,d6
 .f:     cmpi.w  #30,d1
         bcs.s   .f1
@@ -1637,10 +1733,8 @@ sucias: lea     R_V.w,a1
         rts
 .lleno: move.w  (sp)+,d1
         move.w  #-1,v_haysu(a1,d7.w)
-        tst.w   d7
-        beq.s   .q
-        move.w  d1,R_V+v_barr.w
-.q:     rts
+        move.w  d1,v_barr(a1,d7.w)
+        rts
 
 ; ------------------------------------------------------------------ colores
 colores:
@@ -2001,7 +2095,14 @@ un_sprite:
 .p1:    btst    #7,9(a3)
         bne.s   .p2
         btst    #6,9(a3)
-        beq     .nov                    ; prioridad 0: tapado
+        bne.s   .p2
+        moveq   #15,d1                  ; prioridad 0: detras del fondo; solo se ve si el fondo esta vacio (rotulo de ronda)
+        and.w   R_V+v_reg+2.w,d1
+        lsl.w   #2,d1
+        lea     R_PTR.w,a1
+        move.l  (a1,d1.w),d1
+        cmpi.l  #pag_cero,d1
+        bne     .nov
 .p2:    movem.l d3-d7/a0,-(sp)
         bsr     en_vram                 ; d0 datos, d6 tiles -> d0 = tile o -1
         movem.l (sp)+,d3-d7/a0
