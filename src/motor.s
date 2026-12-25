@@ -1753,13 +1753,62 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         bra.s   .gs
 .lleno: cmpi.w  #4,R_V+v_btx.w
         bcc.s   .gs                     ; la proxima vuelta
-        move.w  d0,-2(a1)
+        cmpi.w  #28,R_V+v_ntx.w         ; en pantallas con mucho texto los grupos iguales comparten ranura
+        bcs.s   .solo
+        lea     R_HTX.w,a3
+        move.w  #279,d1
+.igual: cmp.w   (a3)+,d0
+        dbeq    d1,.igual
+        bne.s   .solo
+        move.l  a3,d2
+        subi.l  #(R_HTX+2)&$ffffffff,d2         ; grupo * 2
+        lsr.w   #1,d2
+        lea     R_GTX.w,a4
+        moveq   #0,d3
+        move.b  (a4,d2.w),d3
+        beq.s   .otra
+        divu    #10,d2                  ; y se comprueba que son las mismas letras
+        move.w  d2,d4
+        lsl.w   #7,d4
+        swap    d2
+        lsl.w   #3,d2
+        add.w   d2,d4
+        lea     R_TXT+48,a4
+        adda.w  d4,a4
+        move.l  -8(a0),d4
+        cmp.l   (a4)+,d4
+        bne.s   .otra
+        move.l  -4(a0),d4
+        cmp.l   (a4),d4
+        beq.s   .comp
+.otra:  subq.w  #1,d1
+        bpl.s   .igual
+        bra.s   .solo
+.comp:  move.w  d0,-2(a1)
         moveq   #0,d1
         move.b  (a2),d1
-        bne.s   .tiene
-        bsr     pide_txt
-        beq.s   .gs
+        beq.s   .cp1
+        bsr     suelta_txt
+.cp1:   move.b  d3,(a2)
+        lea     R_TUS-1.w,a4
+        addq.b  #1,(a4,d3.w)
+        move.w  #1,R_V+v_sattx.w
+        bra     .gs
+.solo:  move.w  d0,-2(a1)
+        moveq   #0,d1
+        move.b  (a2),d1
+        beq.s   .pide
+        lea     R_TUS-1.w,a4
+        cmpi.b  #1,(a4,d1.w)
+        beq.s   .tiene
+        bsr     suelta_txt
+        clr.b   (a2)
+.pide:  bsr     pide_txt
+        beq.s   .sin
         move.b  d1,(a2)
+        bra.s   .tiene
+.sin:   not.w   -2(a1)                  ; sin sitio: se vuelve a intentar
+        bra     .gs
 .tiene: move.w  #1,R_V+v_sattx.w
         movem.l d5-d7/a0-a2,-(sp)
         subq.w  #1,d1
@@ -1812,12 +1861,13 @@ pide_txt:
         bcs.s   .a
         moveq   #0,d1
         rts
-.si:    st      (a4,d1.w)
+; R_TUS lleva la cuenta de los grupos que usan cada ranura
+.si:    move.b  #1,(a4,d1.w)
         addq.w  #1,d1
         rts
 suelta_txt:
         lea     R_TUS-1.w,a4
-        clr.b   (a4,d1.w)
+        subq.b  #1,(a4,d1.w)
         rts
 sat_textos:
         lea     R_SAT.w,a0

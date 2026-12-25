@@ -266,11 +266,12 @@ tic:    lea     s_cola(a5),a2
         bra.s   mensaje
 .z:     rts
 ; a0 compas: n<0 nada; z avanza con d1 = mensaje; nz vuelta (d3 = mitad en curso)
-compas: move.w  6(a0),d0
+compas: moveq   #0,d0
+        move.w  6(a0),d0
         moveq   #0,d1
         move.b  3(a0),d1
         add.w   d1,d0
-        move.b  (a4,d0.w),d0
+        move.b  (a4,d0.l),d0
         subq.b  #1,d0
         cmp.b   4(a0),d0
         bcs.s   .a
@@ -296,7 +297,12 @@ mensaje:move.b  d1,$ffffedfc.w
         clr.b   $ffffedfd.w
         tst.b   d1
         bmi.s   .a
-        addq.w  #1,$ffffe122.w
+        move.w  $ffffe122.w,d0
+        addq.w  #1,d0
+        cmpi.w  #48,d0
+        bcs.s   .c
+        moveq   #0,d0
+.c:     move.w  d0,$ffffe122.w
         rts
 .a:     moveq   #0,d0
         cmpi.b  #$80,d1
