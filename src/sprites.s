@@ -1,5 +1,6 @@
 ; sprites.s: la lista de sprites de la placa pasa a sprites de Mega Drive y sus dibujos a la VRAM.
 ; Se ensambla dos veces: en motor.s (SUB=0) y en sub.s (SUB=1), para que con un Mega CD lo haga el otro 68000.
+CUAJEF  equ 638                 ; el cuerpo de la arana, siempre el mismo dibujo
 sprites:
         if 1-SUB
         addq.w  #1,R_V+v_cuad.w
@@ -34,6 +35,8 @@ sprites:
         adda.w  d0,a6
         if SUB
         bsr     elige
+        clr.l   WR+wJES
+        clr.w   R_V+v_jed.w
         endif
 .cab:   lea     $630(a5),a4             ; en la placa el ultimo tapa a los demas; aqui, el primero: se recorre al reves
 .cola:  tst.b   (a4)+
@@ -210,6 +213,11 @@ elige:  movem.l d2-d7/a2-a4/a6,-(sp)
 .a0:    move.w  12(a3),d1
         cmpi.w  #1855,d1
         bcc     .a
+        cmpi.w  #CUAJEF,d1              ; el jefe en su plano no gasta sprites
+        bne.s   .a5
+        btst    #3,R_V+v_marc+1.w
+        bne     .a
+.a5:
         lsl.w   #2,d1
         lea     W_CUA,a0
         move.l  (a0,d1.w),a0
@@ -230,9 +238,9 @@ elige:  movem.l d2-d7/a2-a4/a6,-(sp)
         bra.s   .a
 .a1:    move.b  15(a3),d1
         cmpi.b  #8,d1                   ; Michael y el marcador, siempre
-        bcs.s   .a
+        bcs     .a
         cmpi.b  #194,d1
-        beq.s   .a
+        beq     .a
         cmpi.b  #75,d1
         beq     .a
         cmpi.b  #76,d1
@@ -379,6 +387,95 @@ cuenta: move.w  2(a0),d2
         rts
         endif
 
+        if SUB
+; el jefe como casillas del plano A: a0 piezas, d7 cuantas, d3 linea y primer tile. Sus piezas estan en una misma cuadricula de 8x8
+al_plano:
+        ori.w   #$8000,d3
+        move.w  #1,R_V+v_jed.w
+        subq.w  #1,d7
+        tst.l   R_V+v_jeh.w             ; la esquina es siempre la misma: solo la primera vez
+        bne.s   .ya
+        move.w  #999,d4
+        move.w  d4,d5
+        move.l  a0,a1
+        move.w  d7,d6
+.e:     cmp.w   (a1),d5
+        ble.s   .e1
+        move.w  (a1),d5
+.e1:    cmp.w   2(a1),d4
+        ble.s   .e2
+        move.w  2(a1),d4
+.e2:    addq.l  #8,a1
+        dbra    d6,.e
+        move.w  d4,R_V+v_jex.w
+        move.w  d5,R_V+v_jey.w
+.ya:    move.w  R_V+v_jex.w,d0
+        add.w   R_V+v_t2.w,d0
+        move.w  d0,WR+wJEX
+        move.w  R_V+v_jey.w,d5
+        add.w   R_V+v_t1.w,d5
+        move.w  d5,WR+wJEY
+        ; el plano da la vuelta a los 256 puntos: las filas que no se ven, vacias
+        moveq   #0,d1
+        moveq   #10,d6
+.r:     add.w   d1,d1
+        cmpi.w  #-8,d5
+        ble.s   .r0
+        cmpi.w  #224,d5
+        bge.s   .r0
+        addq.w  #1,d1
+.r0:    addq.w  #8,d5
+        dbra    d6,.r
+        move.w  d3,d0
+        swap    d0
+        move.w  d1,d0
+        move.l  d0,WR+wJES
+        cmp.l   R_V+v_jeh.w,d0
+        beq     .q                      ; las casillas son las de antes
+        move.l  d0,R_V+v_jeh.w
+        lea     WR+wJEC,a4
+        move.l  a4,a1
+        moveq   #87,d0
+.z:     clr.l   (a1)+
+        dbra    d0,.z
+.p:     move.w  (a0)+,d0
+        sub.w   R_V+v_jey.w,d0
+        lsl.w   #2,d0                   ; fila * 32
+        move.w  (a0)+,d1
+        sub.w   R_V+v_jex.w,d1
+        lsr.w   #2,d1                   ; columna * 2
+        add.w   d1,d0
+        lea     (a4,d0.w),a1
+        move.b  (a0),d1                 ; ancho-1 << 2 | alto-1
+        addq.l  #2,a0
+        move.w  (a0)+,d2
+        add.w   d3,d2
+        moveq   #3,d6
+        and.w   d1,d6                   ; alto-1
+        lsr.b   #2,d1
+        andi.w  #3,d1
+.c:     move.l  a1,a2
+        move.w  d6,d0
+.f:     move.w  d2,(a2)
+        addq.w  #1,d2
+        lea     32(a2),a2
+        dbra    d0,.f
+        addq.l  #2,a1
+        dbra    d1,.c
+        dbra    d7,.p
+        move.w  R_V+v_jeh+2.w,d1
+        moveq   #10,d6
+.s:     btst    d6,d1
+        bne.s   .s1
+        moveq   #7,d0
+.s2:    clr.l   (a4)+
+        dbra    d0,.s2
+        bra.s   .s3
+.s1:    lea     32(a4),a4
+.s3:    dbra    d6,.s
+.q:     rts
+        endif
+
 ; los sprites del VDP de la placa (ninos cautivos, anillos, HELP): detras de los demas y por orden de su codigo
 sat_vdp:
         moveq   #0,d6
@@ -508,9 +605,18 @@ un_sprite:
         subi.w  #$b8,d1
         move.w  d1,R_V+v_t2.w
         ; prioridad: 3 delante de todo; 2 detras de lo que el plano A marca; 0 y 1 detras de mas cosas
+        if SUB
+        btst    #3,R_V+v_marc+1.w       ; con el jefe en el plano A, delante solo los que en la placa van por encima de el; el fondo no tapa a nadie
+        beq.s   .nje
+        tst.w   R_V+v_jed.w
+        bne     .p2
+        ori.w   #$8000,d3
+        bra     .p2
+.nje:
+        endif
         move.b  9(a3),d1
         andi.w  #$c0,d1
-        beq.s   .cero
+        beq     .cero
         cmpi.w  #$80,d1
         beq.s   .dos
         bhi.s   .alto
@@ -578,7 +684,8 @@ un_sprite:
 .mas:   cmpi.b  #105,15(a3)             ; lo de dentro de los ataudes: ya los tapa la prioridad del fondo
         beq.s   .p2
         bsr     mascara
-.p2:    move.w  d0,d2                   ; casi siempre esta donde dice su pista
+.p2:
+        move.w  d0,d2                   ; casi siempre esta donde dice su pista
         lsr.w   #5,d2
         andi.w  #127,d2
         lea     R_PIS.w,a1
@@ -620,6 +727,19 @@ un_sprite:
         move.w  R_V+v_t2.w,d6
         addi.w  #128,d6
         if SUB
+        cmpi.w  #CUAJEF,R_V+v_cdro.w
+        bne.s   .nj
+        btst    #3,R_V+v_marc+1.w
+        beq.s   .nj
+        tst.w   R_V+v_jed.w
+        bne.s   .nj
+        btst    #7,d2
+        bne.s   .nj
+        btst    #8,d2
+        bne.s   .nj
+        bsr     al_plano
+        bra     .sale
+.nj:
         cmpi.b  #$3f,14(a3)             ; la trama de una sombra cae siempre en los mismos puntos del suelo (que tambien es tramado):
         bne.s   .nsm                    ; si no, al moverse un punto cambiaria de tono en cada cuadro
         move.w  d6,d1

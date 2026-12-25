@@ -14,6 +14,12 @@ Hacen falta Python con numpy, un compilador de C y `git`. Todo se maneja desde P
 | `MWTRAB` | carpeta de trabajo, con los símbolos | `build/` |
 | `MWCD` | `1`: con Mega CD | sin él |
 
+**Mide siempre con `MWREAL=1`.** `test/partida.py` sabe arrancar directamente en cualquier fase, pero en la segunda y la tercera de cada
+ronda el juego se queda entonces sobre las viñetas de presentación, con otras pantallas y otros colores. Sirve para buscar cuelgues,
+no para medir. Con `MWREAL=1` se llega jugando la fase anterior (en la 13, hasta tener delante al jefe) y el estado se guarda en `MWEST`.
+
+**Compara medianas, no medias.** El baile especial oscurece el decorado unos segundos y dispara la diferencia de color en esos cuadros.
+
 Con `MWCD=1`, `test/md.py` crea una BIOS de mentira que solo lleva la firma. Le basta al emulador, porque el juego no la usa.
 
 | Guion | Qué hace |

@@ -107,7 +107,96 @@ cd_sat: lea     CD_WR,a1
         move.w  R_V+v_t2.w,(a5)
         move.l  #$40000000|((VSAT&$3fff)<<16)|(VSAT>>14),(a5)
         move.w  wSAT(a1),-4(a5)
+        ; el jefe en el plano A
+        cmpi.b  #JEF_SI,R_JEF
+        bne.s   .q
+        move.w  #336,R_JEX              ; si no sale, fuera de la pantalla
+        move.l  wJES(a1),d0
+        beq.s   .q
+        move.l  wJEX(a1),R_JEX
+        cmp.l   R_JES,d0
+        beq.s   .q
+        move.l  d0,R_JES
+        lea     wJEC(a1),a0
+        move.l  #$40000003,d0           ; $C000
+        moveq   #10,d1
+.f:     move.l  d0,(a5)
+        rept    8
+        move.l  (a0)+,-4(a5)
+        endr
+        addi.l  #$800000,d0
+        dbra    d1,.f
+.q:     rts
+; se acabo: sus casillas, vacias (antes que los envios, que pueden traer lo que toque ahi)
+jef_borra:
+        clr.l   R_JES
+        move.w  #$8f02,(a5)
+        move.l  #$40000003,d0
+        moveq   #0,d2
+        moveq   #10,d1
+.f:     move.l  d0,(a5)
+        rept    8
+        move.l  d2,-4(a5)
+        endr
+        addi.l  #$800000,d0
+        dbra    d1,.f
         rts
+
+; el jefe final (fase 13) se dibuja con el plano A, que alli solo lleva la plataforma y las luces del canon: se funden con el B y el plano se
+; mueve con el jefe. Todo lo demas va siempre por delante de los dos fondos. Se llama antes de mirar los registros de los fondos
+jefe:   cmpi.b  #13,$ffffe126.w
+        bne     .no
+        lea     R_TXT+$e80,a0
+        cmpi.l  #$7ffd6c5b,(a0)
+        bne     .no
+        tst.b   R_V+v_forz.w
+        bne     .no
+        lea     R_PTR.w,a0
+        tst.b   R_JEF
+        bne.s   .en
+        cmpi.l  #pag_jo6,24(a0)
+        bne.s   .q
+        cmpi.l  #pag_job,44(a0)
+        bne.s   .q
+        cmpi.l  #pag_jod,52(a0)
+        bne.s   .q
+        move.l  #pag_jn6,d1
+        moveq   #6,d0
+        bsr     p_pon
+        move.l  #pag_jnb,d1
+        moveq   #11,d0
+        bsr     p_pon
+        move.b  #1,R_JEF
+.dos:   move.w  #1,R_V+v_camb.w         ; los dos planos, enteros
+        move.w  #1,R_V+v_camb+2.w
+.q:     rts
+.en:    cmpi.l  #pag_jn6,24(a0)
+        bne.s   .no
+        cmpi.l  #pag_jnb,44(a0)
+        bne.s   .no
+        cmpi.b  #JEF_SI,R_JEF
+        beq.s   .q
+        cmpi.b  #JEF_SI-1,R_JEF         ; hasta que el plano A este vacio del todo
+        bcs.s   .en1
+        tst.w   R_V+v_camb.w
+        bne.s   .q
+.en1:   addq.b  #1,R_JEF
+        rts
+.no:    tst.b   R_JEF
+        beq.s   .q
+        clr.b   R_JEF
+        lea     R_PTR.w,a0
+        cmpi.l  #pag_jn6,24(a0)
+        bne.s   .n1
+        move.l  #pag_jo6,d1
+        moveq   #6,d0
+        bsr     p_pon
+.n1:    cmpi.l  #pag_jnb,44(a0)
+        bne.s   .dos
+        move.l  #pag_job,d1
+        moveq   #11,d0
+        bsr     p_pon
+        bra     .dos
 
 ; prepara el encargo: copia a la Word RAM las fichas del juego y lo que haya cambiado del plano A
 cd_sprites:
@@ -169,7 +258,10 @@ cd_sprites:
 .m2:    cmpi.b  #10,$ffffe126.w
         bne.s   .m3
         addq.w  #4,d4                   ; bit 2, fase 10
-.m3:    move.w  d4,wMAR(a4)
+.m3:    cmpi.b  #JEF_SI,R_JEF
+        bne.s   .m4
+        addq.w  #8,d4                   ; bit 3, el jefe va en el plano A
+.m4:    move.w  d4,wMAR(a4)
         ; lo que ha cambiado del plano A
         move.l  R_CDFI.w,d4
         beq.s   .c
@@ -380,6 +472,8 @@ cd_ini: movem.l d0-d7/a0-a6,-(sp)
         clr.w   R_CDN.w
         clr.w   R_ASC
         clr.b   R_ENC
+        clr.b   R_JEF
+        clr.l   R_JES
         clr.l   R_DIF
         clr.l   R_CDCO.w
         clr.l   R_CDCO+4.w

@@ -16,8 +16,12 @@ wWX     equ $0c                 ; camara: x de A y B, y de A y B
 wWY     equ $10
 wMAR    equ $14                 ; marcas: 0 se ve el rotulo de ronda, 1 se ve la puerta
 wNCR    equ $16                 ; octetos de fichas
+wJEX    equ $18                 ; jefe final en el plano A: x e y en pantalla de su primera casilla
+wJEY    equ $1a
+wJES    equ $1c                 ; huella de sus casillas (atributos y filas que se ven); 0 si no sale (.l)
 wSAT    equ $0100
 wCOLA   equ $0400
+wJEC    equ $06a0               ; sus casillas, 11 filas de 16
 wLIS    equ $0800               ; lista del juego, ordenada por el sub-CPU
 wCOM    equ $1000               ; copias de d_comun, d_cuadros y las piezas
 wTCU    equ $1100

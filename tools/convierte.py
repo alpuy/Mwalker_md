@@ -35,6 +35,7 @@ def tile4(px):
     p=np.asarray(px,'u1');return (p[:,:,0::2]<<4|p[:,:,1::2]).astype('u1').reshape(len(p),32)
 QUICIO={0x15d4,0x15f3,0x15f4,0x15fb,0x1604,0x161a,0x161b,0x1621,0x1622,0x1627}  # ronda 3: el marco de las puertas, delante de quien sale
 NINT=int(os.environ.get('MWINT','320'))             # intentos del reparto de colores
+JN6,JNB=0xffffff0,0xffffff1                       # pantallas propias, en la lista de las del juego
 MAXT=4543                                       # R_RAN llega hasta R_REF: 4544 tiles por escena, contando el vacio
 def cabe(T,maps,CF):
     """si una escena pasa de MAXT tiles, une los que se ven casi igual en todas las fases de la ronda"""
@@ -249,6 +250,24 @@ def convierte(dirb,usos,base,log=print):
                 if d not in ti:ti[d]=len(T);T.append(d)
                 if q==0 and k==3 and 0x1ccc<=c<=0x1dd3:par=1                     # los ataudes de la fase 10: delante de lo que llevan dentro
                 M[c]=ti[d]|(ln<<13|par<<15 if ti[d] else 0)
+            if k==4 and q==1:                                               # el jefe final usa el plano A: lo que lleva alli se funde con el B
+                pa=B.paginas(0x401);jp=[pa[n][0] for n in(6,11,13)];v7=np.zeros((32,64),'u2');v7[8:17,16:]=pa[0][1].reshape(32,64)[23:,16:];jv=[];cm={}
+                libre=iter([c for c in range(16,8192) if not M[c] and c not in cod[1]]);z8=lambda c:B.tp[b[c>>10&7]*1024+(c&0x3ff)]
+                def lp(c):p=c>>6&127;C=np.array([rgb(x) for x in P[p]]);ln=linea(('t',p),C,np.ones(8));return C,ln,(casi[('t',p)] if ('t',p) in casi else asig(C,ln))
+                for va,vb in((v7.ravel(),pa[6][1]),(pa[13][1],pa[11][1])):
+                    vb=vb.copy()
+                    for i in range(2048):
+                        ca,cb=int(va[i]&0x1fff),int(vb[i]&0x1fff);t=z8(ca)>0
+                        if not ca or not t.any():continue
+                        if (ca,cb) not in cm:
+                            Ca,la,ua=lp(ca);Cb,lb,ub=lp(cb);x=la if t.sum()>=32 else lb
+                            if la!=lb:ua=asig(Ca,x);ub=asig(Cb,x)
+                            d=tile4(np.where(t,np.asarray(ua)[z8(ca)],np.asarray(ub)[z8(cb)])[None])[0].tobytes()
+                            if d not in ti:ti[d]=len(T);T.append(d)
+                            c=cm[(ca,cb)]=next(libre);M[c]=ti[d]|x<<13
+                        vb[i]=cm[(ca,cb)]
+                    jv.append(vb)
+                log('jefe final: %d casillas fundidas'%len(cm))
             maps.append(M if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
         if k<5:
             T,maps,peor=cabe(T,maps,CF[GM]);MM=maps;maps=[S.pon(M.astype('>u2').tobytes()) for M in maps]
@@ -284,6 +303,7 @@ def convierte(dirb,usos,base,log=print):
             for p,(a,v) in B.paginas(st).items():ya[a]=v
     ya[1]=np.zeros(2048,'u2');ya[2]=ya[1]+0x4c0
     for i,z in enumerate(lis):ya[0x1000000+i]=z[4]
+    ya[JN6],ya[JNB]=jv
     for a,v in sorted(ya.items()):
         q=v.reshape(8,4,16,4).transpose(0,2,1,3).reshape(128,16);ix=[]
         for x in q:
@@ -291,9 +311,13 @@ def convierte(dirb,usos,base,log=print):
             if x not in bl:bl[x]=len(bl);bd+=x
             ix.append(bl[x])
         pg.append((a,W(*ix)))
+    jix=[dict(pg)[a] for a in(JN6,JNB)];pg=[x for x in pg if x[0] not in(JN6,JNB)]
     def pag(cl,x):return S.pon(W(cl)+x)+2                              # delante, su clase: 0 vacia, 1 primera vineta, 2 otra vineta, 3 mapa
-    S.pon(bd,'d_bloques');S.sym['pag_cero']=pag(0,pg[0][1]);S.sym['pag_4c0']=pag(0,pg[1][1]);S.pon(b''.join(L(a,pag(3,x)) for a,x in pg[2:] if a<0x1000000)+L(0,0),'d_paginas')
-    S.pon(b''.join(L(lis[a-0x1000000][1],S.sym['pag_4c0' if lis[a-0x1000000][2] else 'pag_cero'],lis[a-0x1000000][3],pag(2 if a>0x1000000 else 1,x)) for a,x in pg if a>=0x1000000)+L(0),'d_listas');log('%d pantallas, %d bloques'%(len(pg),len(bl)))
+    S.pon(bd,'d_bloques');S.sym['pag_cero']=pag(0,pg[0][1]);S.sym['pag_4c0']=pag(0,pg[1][1]);dp={a:pag(3,x) for a,x in pg[2:] if a<0x1000000};S.pon(b''.join(L(a,x) for a,x in dp.items())+L(0,0),'d_paginas')
+    dl={a:pag(2 if a>0x1000000 else 1,x) for a,x in pg if a>=0x1000000}
+    S.pon(b''.join(L(lis[a-0x1000000][1],S.sym['pag_4c0' if lis[a-0x1000000][2] else 'pag_cero'],lis[a-0x1000000][3],dl[a]) for a,x in pg if a>=0x1000000)+L(0),'d_listas')
+    # fase 13: lo que va en el plano A, fundido con el B (jefe, en megacd.s)
+    S.sym['pag_jo6'],S.sym['pag_job'],S.sym['pag_jod']=[dp[a] for a in jp];S.sym['pag_jn6'],S.sym['pag_jnb']=pag(3,jix[0]),pag(3,jix[1])
     # --- sprites
     visto=collections.defaultdict(set)
     for (k,p),fs in cu.items():

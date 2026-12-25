@@ -94,6 +94,13 @@ sin usar de las tablas de fondo y saltos de 128 KB (`Datos.hue`). El reparto de 
 El marcador son sprites. `sat_textos` quita las columnas vacías de cada grupo de letras y, con Mega CD, `marcador` (`sprites.s`)
 esconde CREDIT, INSERT COIN y PUSH START mientras las líneas 200-207 pasen de 320 píxeles, y 60 cuadros más.
 
+**El jefe final en el plano A** (solo con Mega CD). En el combate de la fase 13 (registros de los planos `$7FFD6C5B`), el plano A solo
+lleva la plataforma y las luces del cañón, y todos los objetos van por delante de los dos planos. `convierte.py` funde lo del A con
+el B en dos pantallas propias (`pag_jn6`, `pag_jnb`), con tiles compuestos donde los dos se mezclan. `jefe` (`megacd.s`) las pone,
+vacía el A y espera a que lo esté (`R_JEF` = `JEF_SI`). Desde ahí, `al_plano` (`sprites.s`, en el sub-CPU) convierte el cuadro 638
+en 16×11 casillas (`wJEC`) con su posición y una huella, y `cd_sat` las sube con la lista de sprites solo si la huella cambia. El
+bit 3 de `wMAR` avisa al sub-CPU, que se ahorra `tapa`. Las patas y la cabina (cuadro 639) siguen siendo sprites.
+
 ## Código y datos del programa
 
 Los datos del programa van entre dos marcas `FEDC9801` y todo lo demás es código cifrado. De ahí sale `datos/codigo.txt`.

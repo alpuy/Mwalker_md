@@ -72,6 +72,14 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 
 - **Ancla la trama de las sombras al suelo.** Una sombra tramada sobre un suelo tramado cambia de tono con cada píxel que se
   mueve, y parece que parpadea. Desplázala un píxel cuando haga falta para que caiga siempre en los mismos puntos.
+- **Un enemigo enorme puede ser un fondo.** Los fondos no gastan ni sprites ni puntos por línea. El cuerpo del jefe final
+  (108×79 puntos) se dibuja en el plano A con los mismos tiles que ya usan sus sprites, y el plano se mueve con él. Hace falta:
+  - **un plano libre**: aquí el A llevaba poco, y se funde con el B en la conversión;
+  - **que las piezas del dibujo caigan en una misma cuadrícula de 8×8**, para que cada una sea un grupo de casillas;
+  - **que en la pantalla solo haya uno**;
+  - **las casillas con prioridad**: los sprites que van delante también la llevan, y los de detrás no;
+  - **vaciar las filas que se salen**: el plano da la vuelta a los 256 puntos y asomarían por el otro lado;
+  - **que casillas, desplazamiento y lista de sprites cambien en el mismo refresco**.
 
 ## Colores
 

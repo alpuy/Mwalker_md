@@ -126,6 +126,11 @@ R_DIF   equ $ffff5f4a           ; primera (0 = ninguna)
 R_DIU   equ $ffff5f4c           ; ultima
 R_ASC   equ $ffff5f58           ; los dos planos van cada uno por su lado (ascensor): el fondo pierde sus paredes delanteras. Cuadros que quedan
 R_ENC   equ $ffff5f5a           ; octeto: la pantalla esta encendida
+JEF_SI  equ 10
+R_JEF   equ $ffff5f5d           ; octeto: jefe en el plano A (solo con Mega CD): 0 no, JEF_SI si, en medio vaciando el plano
+R_JES   equ $ffff5f5e           ; huella de las casillas que hay en la VRAM
+R_JEX   equ $ffff5f62           ; donde esta
+R_JEY   equ $ffff5f64
 R_JUG   equ $ffff5f5c           ; octeto: cuadros seguidos en que el juego ha movido todos sus objetos (hasta 12)
 R_DES   equ $ffff5f50           ; desplazamientos que se estan viendo (4 palabras: x A, x B, y A, y B)
 v_clav  equ v_map                   ; clave del dibujo que busca sitio (v_map solo se usa al dibujar fondos)
@@ -256,7 +261,12 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         bne.s   .cd1
         dbra    d1,.cd0
         bra.s   .tarde
-.cd1:
+.cd1:   tst.l   R_JES
+        beq.s   .cd7
+        cmpi.b  #JEF_SI,R_JEF
+        beq.s   .cd7
+        bsr     jef_borra
+.cd7:
         tst.b   R_V+v_desp.w            ; con tablas enteras en la cola el retrazado no da para todo: el desplazamiento, lo primero
         beq.s   .cd5
         bsr     despl
@@ -382,12 +392,18 @@ despl:
         move.l  #$40000000|((VHSC&$3fff)<<16)|(VHSC>>14),(a5)
         move.w  R_V+v_wx.w,d0
         neg.w   d0
-        move.w  d0,-4(a5)
+        move.w  R_V+v_wy.w,d1
+        cmpi.b  #JEF_SI,R_JEF
+        bne.s   .nje
+        move.w  R_JEX,d0
+        move.w  R_JEY,d1
+        neg.w   d1
+.nje:   move.w  d0,-4(a5)
         move.w  R_V+v_wx+2.w,d0
         neg.w   d0
         move.w  d0,-4(a5)
         move.l  #$40000010,(a5)
-        move.w  R_V+v_wy.w,-4(a5)
+        move.w  d1,-4(a5)
         move.w  R_V+v_wy+2.w,-4(a5)
         rts
 
@@ -1299,7 +1315,10 @@ fondo:  tst.b   R_V+v_cd.w
         adda.w  d0,a0
         move.l  a0,R_V+v_tab.w
         move.l  (a0),R_V+v_til.w
-.misma: ; registros nuevos
+.misma: tst.b   R_V+v_cd.w
+        beq.s   .nje
+        bsr     jefe
+.nje:   ; registros nuevos
         lea     R_TXT+$e80,a0
         lea     R_V.w,a1
         moveq   #0,d7                   ; plano*2
@@ -1318,7 +1337,12 @@ fondo:  tst.b   R_V+v_cd.w
         move.w  d1,v_wx(a1,d7.w)
         move.w  d2,v_wy(a1,d7.w)
         move.w  (a0,d7.w),d3
-        cmp.w   v_reg(a1,d7.w),d3
+        tst.w   d7
+        bne.s   .nj1
+        tst.b   R_JEF
+        beq.s   .nj1
+        moveq   #-1,d3                  ; el plano A es del jefe: pantallas vacias
+.nj1:   cmp.w   v_reg(a1,d7.w),d3
         beq.s   .mr
         bsr     rebasa
         beq.s   .mr
@@ -1402,6 +1426,10 @@ fondo:  tst.b   R_V+v_cd.w
         bne     redibuja
         moveq   #0,d7
 .mv:    move.w  d7,-(sp)
+        bne.s   .mvs
+        cmpi.b  #JEF_SI,R_JEF           ; ese plano ahora es del jefe
+        beq     .mt
+.mvs:
         lea     R_V.w,a1
         tst.w   v_camb(a1,d7.w)
         beq.s   .mn
@@ -1574,6 +1602,10 @@ cambia: bsr     suelta_gua
 
 ; la tabla de nombres del plano d7 entera, a la vez que el desplazamiento nuevo
 tabla:  st      R_V+v_desp.w
+        cmpi.b  #JEF_SI,R_JEF
+        bne.s   .nje
+        move.l  #1,R_JES                ; habra que volver a poner las casillas del jefe
+.nje:
         move.l  #R_NOM&$ffffff,d0
         move.w  #VPLA,d1
         tst.w   d7
@@ -1602,9 +1634,11 @@ plano:  move.w  d7,R_V+v_plano.w
         move.l  8(a0),R_V+v_map.w
         tst.b   R_V+v_cd.w
         beq.s   .a
+        tst.b   R_JEF                   ; el jefe lleva prioridad: el fondo no puede
+        bne.s   .b
         tst.w   R_ASC
         beq.s   .a
-        move.w  #$6000,R_V+v_mpri.w
+.b:     move.w  #$6000,R_V+v_mpri.w
 .a:     rts
 
 redibuja:

@@ -44,6 +44,10 @@ v_foco  rs.w 1                  ; cuadros que lleva escondido el foco del baile,
 v_fopz  rs.w 1
 v_cred  rs.w 1                  ; cuadros que lleva escondido el rotulo de los creditos
 v_marc  rs.w 1
+v_jed   rs.w 1                  ; el jefe ya ha salido: los que vienen van detras
+v_jex   rs.w 1                  ; esquina de sus piezas dentro del dibujo
+v_jey   rs.w 1
+v_jeh   rs.l 1                  ; huella de las casillas que hay hechas
 v_masc  rs.w 1                  ; sprites que sobran para tapar con casillas
 v_wx    rs.w 2
 v_wy    rs.w 2
