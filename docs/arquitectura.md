@@ -26,16 +26,25 @@ redibujar los dos planos, que costaba cinco cuadros.
 
 ## Ritmo
 
-El 68000 da para unos 128.000 ciclos por cuadro. Cuando el juego no acaba su paso a tiempo, el original volvía a dibujar la
-lista vieja; aquí la interrupción lo apunta (`v_pend`) y el dibujo se hace en cuanto el juego llega a su espera
-(`espera`, en `$3086`). La VRAM solo se escribe si la interrupción entra a tiempo (`.tarde`): fuera del retrazado es muy lenta.
-Los últimos huecos de la cola de envíos se reservan para filas, columnas y tablas de fondo.
+El 68000 da para unos 128.000 ciclos por refresco. Jugando, cada refresco es un paso del juego, se dibuje o no:
 
-Si los retrasos se repiten (`R_APR`), `g_dib` apunta las sombras y los destellos solo en cuadros alternos; los disparos,
-nunca. Se saltan antes de entrar en la lista, así que ahorran también la búsqueda y el envío de su dibujo.
+- Si la interrupción llega con el paso a medias, lo apunta (`v_pend`, hasta 3) y sale. `espera` (`$3086`) hace ese
+  trabajo pendiente en cuanto el juego termina su paso, y no espera al refresco siguiente. Con más de 3 debidos sí va lento.
+- `e_prep` decide si el paso se dibuja. Si se deben pasos se lo salta, pero nunca más de dos seguidos (`v_sal`).
+- Si eso se repite (`R_APR`), entra el modo de escena cargada (`R_MODO`): se dibuja un paso de cada dos, 30 por segundo.
+  Se sale cuando sobra tiempo un rato; el tiempo libre lo mide `espera` (`R_OCI`, umbral `NOCI`).
+- En ese modo `g_dib`, `g_vuelca` y `g_listas` no montan la lista del paso que no se va a dibujar. Los destellos y las
+  sombras ya no se alternan: a 30 dibujos por segundo parpadearían demasiado.
+- Un paso de más de 8 refrescos es la carga de un trozo de mapa: contadores y fondo siguen desde la interrupción.
+- Algunas rutinas del juego esperan por su cuenta (`tst.w $E02C` / `beq`): `vint` las reconoce por la instrucción
+  interrumpida.
+
+La VRAM solo se escribe si la interrupción entra a tiempo (`.tarde`): fuera del retrazado es muy lenta. Los últimos huecos
+de la cola de envíos se reservan para filas, columnas y tablas de fondo.
 
 Para medir fluidez hay que contar imágenes repetidas en pantalla. `v_cuad` cuenta cuadros preparados y no sirve: un
-cuadro preparado con la lista vieja también suma.
+cuadro preparado con la lista vieja también suma. La velocidad del juego se mide aparte: pasos por segundo (veces que pasa por
+`$b38`).
 
 Rutinas del juego rehechas por velocidad, con el mismo resultado: `g_dib` (`$26DA`), `g_choque` (`$3B06`), `g_esc1` y `g_esc2`
 (golpes), `g_zona` (`$1B1C2`), `g_den` (`$1B4AC`), `g_objetos` y `g_listas`.

@@ -33,13 +33,16 @@ R_CKEY  equ $ffffbc48           ; sprites en VRAM: direccion de los datos
 R_CINF  equ $ffffbce8           ; primer trozo, trozos
 R_CSEL  equ $ffffbd38           ; cuadro en que se uso
 R_CTRO  equ $ffffbd60           ; dueno de cada trozo
-R_APR   equ $ffffbdbc           ; octeto: cuanto retraso lleva el juego ultimamente (0-60); desde 12 sombras y destellos se alternan
+R_APR   equ $ffffbdbc           ; octeto: refrescos que se le han ido al juego hace poco
+R_MODO  equ $ffffbdbd           ; octeto: >0 se dibuja uno de cada dos; baja cuando sobra tiempo
+R_OCI   equ $ffffbdbe           ; vueltas de espera desde el ultimo dibujo (58 ciclos cada una)
 R_BCOL  equ $ffffbdc0           ; columnas para la VRAM (4)
 R_SUC   equ $ffffbec0           ; filas cambiadas: 16 pantallas x 2 planos
 R_PTR   equ $ffffbf40           ; 16 punteros de pantalla
 R_IO    equ $ffffbf80           ; puertos $E400xx
 R_BUF   equ $ffffbfa0           ; linea o columna de codigos (hasta 48)
 NENT    equ 40
+NOCI    equ 600
 R_ULT   equ $ffff5f68           ; ultimo cuadro que se vio en cada ficha
 NULT    equ 76
         rsreset
@@ -48,7 +51,8 @@ v_ncol  rs.w 1
 v_libre rs.w 1
 v_falta rs.w 1
 v_esc   rs.w 1                  ; escena montada (-1 ninguna)
-v_forz  rs.w 1                  ; hay que redibujar todo
+v_forz  rs.b 1                  ; hay que redibujar todo
+v_sal   rs.b 1                  ; pasos del juego sin dibujar desde el ultimo dibujado
 v_camb  rs.w 2                  ; plano que hay que redibujar entero (A, B)
 v_inm   rs.w 1                  ; envios inmediatos
 v_ver   rs.w 1                  ; pantalla encendida
@@ -203,7 +207,15 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         bsr     sonido
         addq.w  #1,$ffffe128.w
         bset    #2,$ffffe02e.w
-        movem.l (sp)+,d0-d7/a0-a6
+        cmpi.b  #1,$ffffe037.w
+        bne.s   .tq
+        tst.w   $ffffe02c.w
+        bpl.s   .td
+        tst.b   R_V+v_esp.w
+        beq.s   .tq
+.td:    cmpi.b  #8,R_V+v_pend.w
+        bcs     .deb1
+.tq:    movem.l (sp)+,d0-d7/a0-a6
         rte
 .atiempo:
         ; envios preparados
@@ -261,24 +273,41 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         bsr     sonido
         addq.w  #1,$ffffe128.w
         bset    #2,$ffffe02e.w
-        ; el juego aun no ha acabado su cuadro: en lugar de repetir la lista vieja, se dibuja la nueva cuando llegue (espera)
-        tst.b   R_V+v_esp.w
-        bne.s   .lis
-        tst.b   R_V+v_pend.w
-        bne.s   .lis
+        ; cada refresco es un paso del juego. Si aun no ha acabado el anterior, se le apunta y lo hara en cuanto pueda (espera)
         cmpi.b  #1,$ffffe037.w
         bne.s   .lis
         tst.w   R_V+v_ver.w
         beq.s   .lis
+        tst.b   R_V+v_esp.w
+        beq.s   .oc
+        tst.b   R_V+v_pend.w
+        bne.s   .debe
         tst.w   $ffffe02c.w
+        bmi.s   .debe
+        bra.s   .lis2
+.oc:    tst.w   $ffffe02c.w
         bmi.s   .lis
-        move.b  #1,R_V+v_pend.w
-        clr.b   R_V+v_paso.w
+        movea.l 62(sp),a0               ; hay sitios del juego que esperan por su cuenta: tst.w $E02C / beq o bpl
+        cmpi.l  #$4a78e02c,(a0)
+        beq.s   .lis
+        cmpi.w  #$67fa,(a0)
+        beq.s   .lis
+        cmpi.w  #$6afa,(a0)
+        beq.s   .lis
+.debe:  cmpi.b  #8,R_V+v_pend.w         ; un paso larguisimo (carga de un trozo de mapa): contadores, fundidos y fondo siguen desde aqui.
+                                        ; antes no, que un paso servido desde aqui no pasa por espera y se queda sin dibujar
+        bcs.s   .deb1
+        tst.b   R_V+v_esp.w
+        bne.s   .tope
+        move.b  #1,R_V+v_paso.w
+        bra.s   .lis2
+.deb1:  addq.b  #1,R_V+v_pend.w
+.tope:  clr.b   R_V+v_paso.w
         movem.l (sp)+,d0-d7/a0-a6
         rte
 .lis:   tst.b   R_V+v_pend.w
         beq.s   .lis2
-        clr.b   R_V+v_pend.w            ; un cuadro entero de retraso: como en la placa
+        clr.b   R_V+v_pend.w
         move.b  #1,R_V+v_paso.w
 .lis2:
         ; si en el cuadro anterior el juego no paso por el volcado de sprites, los fondos se ponen al dia igual
@@ -292,35 +321,81 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
 
 ; $3086: el juego espera al siguiente cuadro
 espera: move.b  #1,R_V+v_esp.w
-.l:     tst.b   R_V+v_pend.w
-        bne.s   .ya
+        cmpi.b  #3,R_V+v_pend.w         ; mas de tres no se deben: entonces si va a camara lenta
+        bls.s   .l
+        move.b  #3,R_V+v_pend.w
+.l:     addq.w  #1,R_OCI.w
         tst.w   $ffffe02c.w
-        bpl.s   .l
-        clr.b   R_V+v_esp.w
-        clr.w   $ffffe02c.w
-        rts
-.ya:    clr.b   R_V+v_pend.w            ; la interrupcion ya paso: su trabajo se hace ahora, como si acabase de llegar
-        move.b  #2,R_V+v_esp.w
-        cmpi.b  #52,R_APR.w
-        bcc.s   .yb
-        addq.b  #8,R_APR.w
-.yb:
+        bmi.s   .ir
+        tst.b   R_V+v_pend.w
+        beq.s   .l
+        ; la interrupcion ya paso: su trabajo se hace ahora, como si acabase de llegar
+        subq.b  #1,R_V+v_pend.w
         pea     espera(pc)
         move.w  sr,-(sp)
         move.w  #$2700,sr
         jmp     $1d0a
+.ir:    clr.b   R_V+v_esp.w
+        clr.w   $ffffe02c.w
+        rts
 
 ; el juego llega aqui ($1E1C) con los registros de desplazamiento y la lista de sprites del cuadro ya puestos
 e_prep: move.b  #1,R_V+v_paso.w
-        bsr     fondo
+        tst.b   R_V+v_esp.w
+        bne.s   .e0
+        tst.b   R_MODO.w                ; en mitad de un paso: se repite la lista de antes, si es que esta completa
+        beq     .e5
+        tst.b   R_V+v_sal.w
+        beq     .e5
+        bsr     prep_sin
+        jmp     $1e50
+.e0:    tst.b   R_V+v_sal.w
+        bne.s   .e1
+        tst.b   R_MODO.w                ; escena cargada: uno si y uno no (g_dib y g_vuelca cuentan con ello)
+        beq.s   .e1
+        cmpi.b  #1,$ffffe037.w
+        beq.s   .salta
+        clr.b   R_MODO.w
+        bra.s   .salta
+.e1:    cmpi.b  #1,$ffffe037.w
+        bne.s   .dib
+        tst.w   R_V+v_ver.w
+        beq.s   .dib
+        tst.w   R_V+v_hecho.w           ; lo ultimo preparado aun no ha subido
+        bne.s   .salta
+        cmpi.b  #2,R_V+v_sal.w
+        bcc.s   .dib
+        tst.b   R_V+v_pend.w
+        beq.s   .dib
+        tst.b   R_MODO.w
+        beq.s   .e4
+        cmpi.b  #2,R_V+v_pend.w
+        bcs.s   .dib
+        bra.s   .salta
+        ; se debe mas de un paso: primero se pone al dia, y si pasa a menudo se dibuja la mitad
+.e4:    addq.b  #8,R_APR.w
+        cmpi.b  #40,R_APR.w
+        bcs.s   .salta
+        clr.b   R_APR.w
+        move.b  #30,R_MODO.w
+.salta: addq.b  #1,R_V+v_sal.w
+        jmp     $1e50
+.dib:   clr.b   R_V+v_sal.w
+        tst.b   R_MODO.w
+        beq.s   .e3
+        cmpi.w  #NOCI,R_OCI.w           ; sobra tiempo para dibujarlos todos?
+        bcs.s   .e2
+        subq.b  #1,R_MODO.w
+        bra.s   .e3
+.e2:    cmpi.b  #28,R_MODO.w
+        bcc.s   .e3
+        addq.b  #2,R_MODO.w
+.e3:    clr.w   R_OCI.w
+.e5:    bsr     fondo
         tst.w   R_V+v_ver.w
         beq.s   .n
-        cmpi.b  #2,R_V+v_esp.w          ; si se va con retraso los textos esperan, pero no dos veces seguidas
-        bne.s   .t
-        btst    #0,R_V+v_cuad+1.w
-        bne.s   .s
-.t:     bsr     textos
-.s:     bsr     sprites
+        bsr     textos
+        bsr     sprites
 .n:     bsr     colores
         move.w  #1,R_V+v_hecho.w
         jmp     $1e50
@@ -1078,7 +1153,7 @@ que_escena:
 fondo:  btst    #1,$ffffe088.w
         bne.s   .enc
         clr.w   R_V+v_ver.w
-        move.w  #1,R_V+v_forz.w
+        move.b  #1,R_V+v_forz.w
         rts
 .enc:   bsr     que_escena
         tst.w   d0
@@ -1087,7 +1162,7 @@ fondo:  btst    #1,$ffffe088.w
         beq.s   .misma
         move.w  d0,R_V+v_esc.w
         bset    #7,R_V+v_mom.w
-        move.w  #1,R_V+v_forz.w
+        move.b  #1,R_V+v_forz.w
         lsl.w   #5,d0
         lea     d_escenas,a0
         adda.w  d0,a0
@@ -1158,7 +1233,7 @@ fondo:  btst    #1,$ffffe088.w
 .s2:    addq.w  #2,d7
         cmpi.w  #4,d7
         bcs     .pl
-        tst.w   R_V+v_forz.w
+        tst.b   R_V+v_forz.w
         bne     redibuja
         moveq   #0,d7
 .mv:    move.w  d7,-(sp)
@@ -1410,7 +1485,7 @@ redibuja:
         move.l  #$60000083,-(sp)
         move.w  (sp)+,(a5)
         move.w  (sp)+,(a5)
-        clr.w   R_V+v_forz.w
+        clr.b   R_V+v_forz.w
         clr.l   R_V+v_camb.w
         move.w  #1,R_V+v_ver.w
         rts
@@ -3043,7 +3118,14 @@ g_objetos: move.l d0,-(sp)
         move.l  (sp)+,d0
         rts
 ; $26DA: ficha de un sprite de tamano normal. El original calcula ademas de donde leer el dibujo, que aqui no hace falta
-g_dib:  move.w  6(a6),d0
+g_dib:  tst.b   R_MODO.w                ; paso que no se va a dibujar: si ya se veia, se da por visto
+        beq.s   .0
+        tst.b   R_V+v_sal.w
+        bne.s   .0
+        btst    #3,(a6)
+        beq.s   .0
+        rts
+.0:     move.w  6(a6),d0
         add.w   d0,d0
         move.w  d0,d1
         add.w   d1,d1
@@ -3091,24 +3173,10 @@ g_dib:  move.w  6(a6),d0
         move.b  d7,d3
         moveq   #0,d6
         move.b  1(a6),d6
-        cmpi.b  #12,R_APR.w             ; con el juego retrasado, sombras y destellos en cuadros alternos
-        bcs.s   .5a
-        cmpi.b  #$3f,8(a6)
-        beq.s   .alt
-        moveq   #0,d4
-        move.b  9(a6),d4
-        lea     .des(pc),a0
-        tst.b   (a0,d4.w)
+        tst.b   R_MODO.w                ; paso que no se va a dibujar: no hace falta su ficha
         beq.s   .5a
-.alt:   move.w  R_V+v_cuad.w,d4
-        eor.w   d6,d4
-        btst    #0,d4
-        beq.s   .5a
-        lsl.w   #4,d6
-        add.w   $ffffe132.w,d6
-        movea.w d6,a0
-        clr.l   (a0)
-        rts
+        tst.b   R_V+v_sal.w
+        beq.s   .q
 .5a:    lsl.w   #4,d6
         add.w   $ffffe132.w,d6
         movea.w d6,a0
@@ -3159,16 +3227,6 @@ g_dib:  move.w  6(a6),d0
         lea     $ffffdb00.w,a0
         bra.s   .8
 .no:    jmp     $367c
-.des:   ; colores de los destellos (los disparos no: tienen que verse siempre)
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,1,1,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
-        even
 ; $1B1C2: en que zona del mapa esta el objeto. Lo normal (sigue dentro de la suya y es de las sencillas) se resuelve aqui
 g_zona: lea     $6b004,a0
         move.w  $ffffe118.w,d0
@@ -3378,7 +3436,13 @@ g_choque:
 g_vuelca: lea   $ffffdb00.w,a0
         movea.w $ffffe132.w,a2
         lea     $630(a2),a2
-        move.w  a0,d3
+        tst.b   R_MODO.w                ; paso que no se va a dibujar
+        beq.s   .si
+        tst.b   R_V+v_sal.w
+        bne.s   .si
+        st      (a2)
+        rts
+.si:    move.w  a0,d3
         addq.w  #2,d3
         moveq   #9,d1
 .g:
@@ -3442,7 +3506,12 @@ g_cero: moveq   #0,d0
         dbra    d1,.a
         jmp     $38c8
 ; $2C18: listas vacias
-g_listas: lea   $ffffdb00.w,a0
+g_listas:
+        tst.b   R_MODO.w                ; paso que no se va a dibujar
+        beq.s   .si
+        tst.b   R_V+v_sal.w
+        beq.s   .no
+.si:    lea     $ffffdb00.w,a0
         move.w  a0,d0
         addq.w  #2,d0
         moveq   #16,d2
@@ -3465,7 +3534,7 @@ g_listas: lea   $ffffdb00.w,a0
         add.w   d2,d0
         lea     128(a0),a0
         dbra    d1,.a
-        rts
+.no:    rts
 ; $1BB06: el original salta a donde caiga si golpean a un enemigo antes de su primer paso
 g_estado:
         move.w  $42(a6),d0
