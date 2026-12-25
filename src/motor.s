@@ -2152,6 +2152,14 @@ en_vram:
 
 ; ------------------------------------------------------------------ ganchos de la lista de sprites
 ; $27C6: a0 apunta al zoom de la ficha; a6 = objeto
+; $2548: cambio de un color; los de sprites (desde $800) no van a ningun sitio
+g_color:move.w  (a0)+,d0
+        cmpi.w  #$800,d0
+        bcc.s   .s
+        move.w  (a0)+,(a1,d0.w)
+        rts
+.s:     addq.l  #2,a0
+        rts
 g_ficha0:
         moveq   #0,d0
 ; $3676: d0 = zoom

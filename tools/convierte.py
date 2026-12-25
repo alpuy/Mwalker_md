@@ -59,6 +59,9 @@ def convierte(dirb,usos,base,log=print):
     GG=[(a,b/w) for a,b in X]+TX;e,LL,_=colores.mejor(GG,2,[],[None]*len(X)+[[1]]*len(TX),n=48,pool=pool);log('lineas comunes, error %.1f, %d paletas'%(e**.5,len(com)))
     # el blanco y el negro hacen falta para textos y sombras: el negro es siempre el color 15 de la linea 3
     LL[1][14]=(0,0,0)
+    GL={}
+    for p in com:
+        c=PS(p);wt=gg[p];ln=int(np.argmin([(colores.dist(c,l).min(1)*wt).sum() for l in LL]));GL[p]=(ln+2,tuple(int(x) for x in colores.dist(c,LL[ln]).argmin(1)+1))
     S=Datos(base);spal={};esc=[];np_=B.paleta
     for k,ep in enumerate(ESC):
         P=B.paleta(ep);b=B.banco(ep);li=2 if k<5 else 3                 # lineas propias de la escena
@@ -87,6 +90,20 @@ def convierte(dirb,usos,base,log=print):
             if wt.sum():G.append((PS(p),wt/t*.8));Q.append(('s',p))
         fe=[[2,3] if q[0]=='s' and k<5 and q[1] in com else None for q in Q]
         e,LN,a=colores.mejor(G,li,LL[li-2:],fe,n=24,pool=pool)
+        # el orden de los colores se elige para que la paleta de sprites con mas datos valga con los dibujos comunes
+        fijo={}
+        for ln in range(li if k>4 else 0):
+            cand=[(sum(len(D[F[f]][1]) for f in cu.get((k,p),()) if any((z,p) in cu and f in cu[(z,p)] for z in range(5))),p) for p in gs[k] if p in com and gs[k][p].sum() and a[Q.index(('s',p))]==ln]
+            if not cand or max(cand)[0]<100:continue
+            p=max(cand)[1];g=GL[p][1];C=PS(p);wt=gs[k][p];uso=np.zeros(15);ne=LN[ln].copy();sale=np.zeros((15,3));puesto=set()
+            for j in range(len(Q)):
+                if a[j]==ln:uso+=np.bincount(colores.dist(G[j][0],LN[ln]).argmin(1),weights=G[j][1],minlength=15)
+            qa=colores.dist(C,LN[ln]).argmin(1);dado=set()
+            for x in sorted(set(g)):
+                i=max((i for i in range(14) if g[i]==x),key=lambda i:wt[i]);sale[x-1]=ne[qa[i]];puesto.add(x-1);dado.add(int(qa[i]))
+            resto=sorted((i for i in range(15) if i not in dado),key=lambda i:-uso[i])
+            for x,i in zip([x for x in range(15) if x not in puesto],resto):sale[x]=ne[i]
+            LN[ln]=sale;fijo[p]=g
         # cada color de las lineas 0 y 1 sigue a una entrada de la paleta original (fundidos y ciclos de color)
         desc=[];ent=[(p*8+i,G[j][0][i],G[j][1][i],a[j]) for j,(q,p) in enumerate(Q) if q in 'tx' for i in range(8) if G[j][1][i]>0]
         for ln in range(li):
@@ -113,7 +130,7 @@ def convierte(dirb,usos,base,log=print):
                 M[c]=ti[d]|(ln<<13 if ti[d] else 0)
             maps.append(S.pon(M.astype('>u2').tobytes()))
         for p in gs[k]:
-            if gs[k][p].sum():spal[(k,p)]=(lin[('s',p)],tuple(int(x) for x in asig(PS(p),lin[('s',p)])))
+            if gs[k][p].sum():spal[(k,p)]=(lin[('s',p)],tuple(fijo[p])) if p in fijo else (lin[('s',p)],tuple(int(x) for x in asig(PS(p),lin[('s',p)])))
         tx=bytearray();tl=[]
         for c in range(8):
             C=np.array([rgb(x) for x in P[c]]);ln=3;l=asig(C,ln);l[0]=0;l=[*l,*l];tl.append(ln<<13)
@@ -145,20 +162,17 @@ def convierte(dirb,usos,base,log=print):
         for f in fs:visto[f].add((k,p))
     seen=sorted(visto);nv=0;ta=[]
     glob_=bytes(1 if p in com else 0 for p in range(256));S.pon(glob_,'d_comun')
-    gl={}
-    for p in com:
-        c=PS(p);wt=gg[p];ln=int(np.argmin([(colores.dist(c,l).min(1)*wt).sum() for l in LL]));gl[p]=(ln+2,tuple(int(x) for x in colores.dist(c,LL[ln]).argmin(1)+1))
     for f,key in enumerate(F):
         P_,t=D[key];h_,d_=key[1],key[2];vs=visto.get(f)
         if not vs:vs=visto[min(seen,key=lambda s:abs(s-f))];vs=set(sorted(vs)[:1])
         V=[];hechas=set()
         for k,p in sorted(vs):
-            if p in com and k<5:kk=p;q=gl[p]
+            if p in com and k<5:kk=p;q=GL[p]
             elif (k,p) in spal:kk=(k+1)<<8|p;q=spal[(k,p)]
             else:continue
             if kk in hechas:continue
             hechas.add(kk);lut=np.zeros(16,'u1');lut[1:15]=q[1];V.append((kk,q[0]<<13,lut))
-        if not V:V.append((com[0],gl[com[0]][0]<<13,np.array((0,)+gl[com[0]][1]+(0,),'u1')))
+        if not V:V.append((com[0],GL[com[0]][0]<<13,np.array((0,)+GL[com[0]][1]+(0,),'u1')))
         if f in so:V.append((0xffff,3<<13,None))
         o=W(len(V),len(P_),len(t),d_*2,h_)
         for kk,ln,lut in V:

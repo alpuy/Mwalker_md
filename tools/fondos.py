@@ -21,6 +21,13 @@ class Placa:
                 k=(-1,0,1)[m]
                 for i in range(n):o.append(v);v=v+k&255
         a=np.frombuffer(bytes(o[:0x1000]),'u1');return a[:0x800].astype('u2')<<8|a[0x800:]
+    def fin(s,p):
+        """donde acaba una pantalla comprimida"""
+        n=0
+        while n<0x1000:
+            c=s.r[p];p+=2;n+=(c&63)+1
+            if c>>6==3:p+=c&63
+        return p
     def paginas(s,st):
         """{numero de pagina: (direccion de origen, 2048 palabras)}"""
         a=s.L(0x332b0+((st>>8)*3+(st&255))*4);P={};d=0

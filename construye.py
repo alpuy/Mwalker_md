@@ -37,7 +37,50 @@ def parchea(im,s):
     pon(0xaaa2,JM('g_letrero'));pon(0x155ca,JM('g_sube0'))
     pon(0x27c6,JM('g_ficha0'));pon(0x3676,JM('g_ficha'));pon(0x1bb06,JM('g_estado'))
     pon(0x30c0,JM('g_objetos'));pon(0x33d0,JM('g_vuelca'));pon(0x38c0,JM('g_cero'));pon(0x2c18,JM('g_listas'))
+    pon(0x214a,W(0x4238,0xf006),RTS);pon(0x3398,W(0x4238,0xf006),RTS)        # cola de paletas de sprites: aqui no hay
+    pon(0xa7ec,L(0xffff0800));pon(0x2548,J('g_color'),NOP)
     pon(0x22aa,W(0x6028))      # suma de control de los records: nadie la mira en un cartucho
+def huecos(trab):
+    """las pantallas comprimidas del programa ya no las lee nadie (estan en bloques): su sitio lo ocupan muestras"""
+    import fondos
+    B=fondos.Placa(trab);h={}
+    for k,ss in fondos.RONDAS:
+        for st in ss:
+            for a,v in B.paginas(st).values():h[a]=B.fin(a)
+    return sorted((a+1&~1,b) for a,b in h.items())
+SEC=(0x6db20,0x9600)           # relleno $FF del programa: aqui van las secuencias originales
+def sonido(trab,im,base,log):
+    """secuencias, tablas y muestras; las muestras pequenas aprovechan los huecos"""
+    import sonido as so
+    r=open(trab+'/sonido.bin','rb').read();h=hashlib.md5(open(H+'/tools/sonido.py','rb').read()).hexdigest();c=trab+'/sonido.pkl'
+    q=pickle.load(open(c,'rb')) if os.path.exists(c) else [None]
+    if q[0]!=h:
+        from multiprocessing import Pool
+        with Pool() as p:q=[h,so.muestras(r,p),so.tonos(r)]
+        pickle.dump(q,open(c,'wb'))
+    a,n=SEC;assert set(im[a:a+n])=={255};im[a:a+n]=r[:n];sym={'s_sec':a};o=bytearray();fr=[list(x) for x in huecos(trab)]
+    def pon(x,n):
+        if len(o)&1:o.append(0)
+        sym[n]=base+len(o);o.extend(x)
+    pon(q[2],'d_tonos');pon(so.tabla_dif(),'d_dif');pon(so.tabla_vol(),'d_niv')
+    pon(bytes(so.nivel(v)&255 for v in range(256)),'d_db')
+    dirs={};den=0
+    for s,n,b,p,e in sorted(q[1],key=lambda m:-len(m[2])):
+        g=min((x for x in fr if x[1]-x[0]>=len(b)),key=lambda x:x[1]-x[0],default=None);tr=[]
+        if not g:                     # la que no cabe entera se reparte entre los huecos grandes mientras queden
+            while len(b) and fr and max(x[1]-x[0] for x in fr)>=680:
+                g=max(fr,key=lambda x:x[1]-x[0]);k=min(len(b),(g[1]-g[0])//17*17);tr.append((g,b[:k]));b=b[k:];im[g[0]:g[0]+k]=tr[-1][1];tr[-1]=(g[0],k//17);g[0]+=k;den+=k
+            if len(b):tr.append((base+len(o),len(b)//17));o.extend(b)
+        else:im[g[0]:g[0]+len(b)]=b;tr=[(g[0],len(b)//17)];g[0]+=len(b);den+=len(b)
+        dirs[(s,n)]=(tr,p)
+    ix=[0]*128;l=bytearray(256)
+    for s in sorted({s for s,_ in dirs}):
+        ix[s]=len(l)
+        for n in sorted(n for z,n in dirs if z==s):
+            tr,p=dirs[(s,n)]
+            for i,(a,k) in enumerate(tr):l+=bytes((255 if i else n,so.desvio(p)&255))+W(k)+L(a)
+        l+=W(0)
+    l[:256]=W(*ix);pon(l,'d_mues');log('sonido: %d muestras, %d octetos en huecos y %d al final'%(len(dirs),den,len(o)));return bytes(o),sym
 def tablas():
     from fondos import rgb,md
     o='t_gr:\n';f=lambda n:' dc.w '+','.join('$%x'%x for x in n)+'\n'
@@ -61,11 +104,13 @@ def main(z,sal,trab,log=print):
     if q[0]!=h:
         S=convierte.convierte(trab,H+'/datos/usos.txt',DATOS,log);q=[h,bytes(S.b),S.sym];pickle.dump(q,open(c,'wb'))
     dat,sym=q[1],dict(q[2])
+    im=programa(trab);dat+=bytes(-len(dat)%2);son,ss=sonido(trab,im,DATOS+len(dat),log);sym.update(ss);dat+=son
     open(trab+'/tablas.s','w').write(tablas())
     mot,s=asm68.ensambla(open(H+'/src/motor.s').read(),org=MOTOR,sym=sym,dirs=(H+'/src',trab),f='motor.s')
     if MOTOR+len(mot)>DATOS:raise SystemExit('el motor no cabe: %d'%len(mot))
     if s['v_total']>0x100:raise SystemExit('variables: %d'%s['v_total'])
-    s={**sym,**s};im=programa(trab);parchea(im,s)
+    if s['s_fin']>0x800:raise SystemExit('variables de sonido: %d'%s['s_fin'])
+    s={**sym,**s};parchea(im,s)
     rom=im+mot+bytes(DATOS-MOTOR-len(mot))+dat
     tam=0x400000
     if len(rom)>tam:raise SystemExit('no cabe en 4 MB: %d'%len(rom))
