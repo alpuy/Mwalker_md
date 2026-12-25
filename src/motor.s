@@ -2024,18 +2024,33 @@ sprites:
         lea     R_SAT.w,a6
         adda.w  d0,a6
         movea.w $ffffe130.w,a5
+        lea     $630(a5),a4             ; en la placa el ultimo tapa a los demas; aqui, el primero: se recorre al reves
+.cola:  tst.b   (a4)+
+        bpl.s   .cola
+        subq.l  #1,a4
+        cmpi.w  #5,R_V+v_esc.w          ; el rotulo del titulo pasa del limite de puntos por linea: en su orden no se nota
+        bne.s   .otro
         lea     $630(a5),a4
 .otro:  moveq   #0,d0
+        cmpi.w  #5,R_V+v_esc.w
+        bne.s   .rev
         move.b  (a4)+,d0
         bmi     .fin
+        bra.s   .una
+.rev:   lea     $630(a5),a0
+        cmpa.l  a0,a4
+        bls     .fin
+        move.b  -(a4),d0
+.una:
         lsl.w   #4,d0
         lea     (a5,d0.w),a3
         tst.l   (a3)
         beq.s   .otro
         bsr     un_sprite
         cmpi.w  #80,R_V+v_nsp.w
-        bcs.s   .otro
-.fin:   ; cierra la lista
+        bcs     .otro
+.fin:   bsr     sat_vdp
+        ; cierra la lista
         move.w  R_V+v_nsp.w,d0
         bne.s   .hay
         clr.l   (a6)+
@@ -2044,11 +2059,84 @@ sprites:
 .hay:   clr.b   -5(a6)
         rts
 
+; los sprites del VDP de la placa (ninos cautivos, anillos, HELP): detras de los demas y por orden de su codigo
+sat_vdp:
+        moveq   #0,d6
+        move.b  $6df(a5),d6
+        beq.s   .no
+        cmpi.w  #32,d6
+        bhi.s   .no
+        lea     -16(sp),sp
+        move.l  sp,a3
+        clr.w   4(a3)
+        move.w  #$80,8(a3)
+        moveq   #3,d5
+.cod:   moveq   #0,d4
+.uno:   lea     $6e0(a5),a4
+        cmp.b   (a4,d4.w),d5
+        bne.s   .sig
+        cmpi.w  #80,R_V+v_nsp.w
+        bcc.s   .fin
+        move.w  d4,d0
+        lsl.w   #3,d0
+        lea     $700(a5),a4
+        adda.w  d0,a4
+        move.w  (a4)+,d0
+        addi.w  #$b8,d0
+        move.w  d0,2(a3)
+        move.w  (a4)+,(a3)
+        move.w  (a4)+,12(a3)
+        move.w  (a4)+,14(a3)
+        movem.w d4-d6,-(sp)
+        bsr     un_sprite
+        movem.w (sp)+,d4-d6
+.sig:   addq.w  #1,d4
+        cmp.w   d6,d4
+        bcs.s   .uno
+        dbra    d5,.cod
+.fin:   lea     16(sp),sp
+.no:    rts
+; $1B65E: apunta uno de esos sprites: d0,d1 = x,y en pantalla (arriba a la izquierda); a6 = objeto
+g_svdp: movea.w $ffffe132.w,a2
+        moveq   #0,d2
+        move.b  $6df(a2),d2
+        cmpi.w  #32,d2
+        bcc     .lleno
+        move.w  6(a6),d3
+        cmpi.w  #14,d3
+        bcc     .lleno
+        lea     $6e0(a2),a1
+        move.b  $31(a6),(a1,d2.w)
+        addq.b  #1,$6df(a2)
+        lsl.w   #3,d2
+        lea     $700(a2),a1
+        adda.w  d2,a1
+        move.w  d0,(a1)+
+        tst.w   d1                      ; ficha: abajo|arriba; arriba 0 quiere decir "abajo menos el alto"
+        bgt.s   .y
+        add.w   d3,d3
+        add.w   d3,d3
+        lea     $6bc7c,a0
+        move.w  (a0,d3.w),d2
+        andi.w  #$ff,d2
+        add.w   d2,d1
+        lsl.w   #8,d1
+.y:     move.w  d1,(a1)+
+        move.w  6(a6),d3
+        addi.w  #1855,d3
+        move.w  d3,(a1)+
+        moveq   #3,d3
+        and.b   9(a6),d3
+        addi.w  #$f8,d3
+        move.w  d3,(a1)+
+        jmp     $1b6e0
+.lleno: jmp     $1b6e6
+
 ; a3 = ficha del juego: 0 abajo|arriba, 2 x, 4 volteos, 8 prioridad/color, 12 cuadro, 14 color, 15 paleta
 un_sprite:
         movem.l a3-a5,-(sp)
         move.w  12(a3),d0
-        cmpi.w  #1855,d0
+        cmpi.w  #1855+14,d0
         bcc     .sale
         lsl.w   #2,d0
         lea     d_cuadros,a0
@@ -2109,7 +2197,9 @@ un_sprite:
         bne.s   .p2
         btst    #6,9(a3)
         bne.s   .p2
-        moveq   #15,d1                  ; prioridad 0: detras del fondo; solo se ve si el fondo esta vacio (rotulo de ronda)
+        cmpi.b  #178,15(a3)             ; prioridad 0: en los huecos del fondo (puertas y quien sale por ellas)
+        bne.s   .p2
+        moveq   #15,d1                  ; el rotulo de ronda solo se ve si el fondo esta vacio
         and.w   R_V+v_reg+2.w,d1
         lsl.w   #2,d1
         lea     R_PTR.w,a1

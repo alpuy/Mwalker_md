@@ -27,6 +27,18 @@ Los 1.855 cuadros se parten en sprites de Mega Drive en la conversión, con una 
 Las líneas 0 y 1 son de la ronda, y la 2 y la 3 comunes. Cada color de fondo sigue a una entrada de la paleta original,
 así que los fundidos y ciclos de los fondos funcionan.
 
+En la placa el último sprite de la lista tapa a los demás; en la consola, el primero: el motor recorre la lista al revés.
+Los de prioridad 0 (puertas y quien sale por ellas) van en huecos del fondo; aquí se pintan sin recortar.
+
+La placa lleva además un VDP como el de la Mega Drive, que solo usa sprites: niños cautivos, sus anillos y el HELP! (14
+cuadros, `$6BC7C`). `g_svdp` los apunta y `sat_vdp` los pone detrás de los demás.
+
+Si los dibujos pasan de `MAXSPR`, las versiones de color más parecidas de un mismo cuadro comparten datos.
+
+## Código y datos del programa
+
+Los datos del programa van entre dos marcas `FEDC9801` y todo lo demás es código cifrado. De ahí sale `datos/codigo.txt`.
+
 ## Sonido
 
 El secuenciador del Z80 original está rehecho en 68000 y lee las secuencias originales. El Z80 de la consola solo reparte
@@ -45,6 +57,7 @@ no está incluido; `MWNUC` dice dónde está, `MWROM` la ROM y `MWTRAB` la carpe
 | Guion | Qué hace |
 |---|---|
 | `test/partida.py` | juega una fase con un piloto al azar |
+| `test/piloto.py` | piloto que busca enemigos, niños y al mono (semillas de 100 en adelante en `cobertura.py`) |
 | `test/casillas.py` | compara cada casilla visible con la que toca, hasta el último píxel del tile en VRAM |
 | `test/cobertura.py 11 1800` | juega las 13 fases y añade a `usos.txt` lo que falte |
 | `test/final.py` | lo mismo con el final del juego y la derrota |

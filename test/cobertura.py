@@ -1,7 +1,7 @@
 """cobertura.py: juega la ROM convertida y apunta en datos/usos.txt los codigos de fondo, cuadros y sombras que el juego pide y las tablas no tienen.
    python3 cobertura.py semilla [fases]   (repetir tras reconstruir hasta que no salga nada nuevo)"""
 import sys,os,collections;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-import partida as pm;from casillas import Verifica;from md import MD
+import partida as pm;from piloto import Piloto;from casillas import Verifica;from md import MD
 import numpy as np
 from multiprocessing import Pool
 def mira(m,v,C,F,Z,vacio):
@@ -35,11 +35,11 @@ def f(a):
     fa,sem,n=a;C=collections.defaultdict(set);F=collections.Counter();Z=set();P=None
     if fa<0:m=MD(pm.ROM,sim=pm.TR+'/simbolos.pkl')
     else:P=pm.Partida(fa,sem);m=P.m
-    v=Verifica(m)
+    v=Verifica(m);listo=Piloto(m,sem) if P and sem>=100 else None     # semilla 100 o mas: el piloto que busca enemigos y ninos
     for i in range(n):
         if P:
             if n>4000 and i>3000:P.dios=0
-            P.paso(() if i%900<0 else None)
+            P.paso(None if not listo or i%2400>2000 else listo.teclas())
         else:m.run()
         if i%3==0:mira(m,v,C,F,Z,None)
     return dict(C),F,Z

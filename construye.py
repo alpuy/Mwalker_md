@@ -36,7 +36,7 @@ def parchea(im,s):
     pon(0x15c06,JM('g_mez1'));pon(0x15c26,JM('g_mez2'));pon(0x15944,J('g_plana'),NOP*2);pon(0x1595a,J('g_plana'),NOP*2);pon(0x1aaec,JM('g_27'))
     pon(0x99d6,J('g_final'));pon(0x9abc,J('g_finsal'));pon(0xa142,J('g_texini'),NOP*3);pon(0xa1e4,J('g_texpag'),NOP*3)
     pon(0x155ca,JM('g_sube0'))
-    pon(0x27c6,JM('g_ficha0'));pon(0x3676,JM('g_ficha'));pon(0x1bb06,JM('g_estado'))
+    pon(0x27c6,JM('g_ficha0'));pon(0x3676,JM('g_ficha'));pon(0x1bb06,JM('g_estado'));pon(0x1b65e,JM('g_svdp'))
     pon(0x30c0,JM('g_objetos'));pon(0x33d0,JM('g_vuelca'));pon(0x38c0,JM('g_cero'));pon(0x2c18,JM('g_listas'))
     pon(0x214a,W(0x4238,0xf006),RTS);pon(0x3398,W(0x4238,0xf006),RTS)        # cola de paletas de sprites: aqui no hay
     pon(0xa7ec,L(0xffff0800));pon(0x2548,J('g_color'),NOP)

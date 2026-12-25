@@ -6,6 +6,8 @@ import cuadros,colores
 from fondos import *
 ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62,0x04]
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*v)
+MAXSPR=2155000                                 # octetos para los dibujos de los sprites
+PVDP=[(0,1,2)]*9+[(1,)]*2+[(3,)]*3        # paletas de cada cuadro del VDP
 def lee_usos(f):
     fo=collections.defaultdict(set);so=set();cu=collections.defaultdict(dict)
     def ran(q):
@@ -49,20 +51,20 @@ def convierte(dirb,usos,base,log=print):
             if k<5:
                 gg[p]+=h
                 if h.sum():rr[p].add(k)
-    com=sorted(p for p in rr if len(rr[p])>1);X=[(PS(p),gg[p]*(2.5 if p==1 else 1)) for p in com];w=sum(x[1].sum() for x in X)
+    com=sorted(p for p in rr if len(rr[p])>1);X=[(PS(p),gg[p]*{1:2.5,39:3,45:1.5,142:.5}.get(p,1)) for p in com];w=sum(x[1].sum() for x in X)
     
     # las letras van siempre en la linea 3
     TX=[]
     for k,ep in enumerate(ESC[:7]):
         P=B.paleta(ep)
         for c in(0,1,3,4,5):TX.append((np.array([rgb(x) for x in P[c]]),np.array([0]+[1.]*7)*.0007))
-    GG=[(a,b/w) for a,b in X]+TX;e,LL,_=colores.mejor(GG,2,[],[None]*len(X)+[[1]]*len(TX),n=48,pool=pool);log('lineas comunes, error %.1f, %d paletas'%(e**.5,len(com)))
+    GG=[(a,b/w) for a,b in X]+TX;e,LL,_=colores.mejor(GG,2,[],[None]*len(X)+[[1]]*len(TX),n=128,pool=pool);log('lineas comunes, error %.1f, %d paletas'%(e**.5,len(com)))
     # el blanco y el negro hacen falta para textos y sombras: el negro es siempre el color 15 de la linea 3
     LL[1][14]=(0,0,0)
     GL={}
     for p in com:
         c=PS(p);wt=gg[p];ln=int(np.argmin([(colores.dist(c,l).min(1)*wt).sum() for l in LL]));GL[p]=(ln+2,tuple(int(x) for x in colores.dist(c,LL[ln]).argmin(1)+1))
-    S=Datos(base);spal={};esc=[];MP=[];np_=B.paleta
+    S=Datos(base);spal={};LNS=[];LI=[];esc=[];MP=[];np_=B.paleta
     for k,ep in enumerate(ESC):
         P=B.paleta(ep);b=B.banco(ep);li=2 if k<5 else 3                 # lineas propias de la escena
         if k>4:P[0,0]=0
@@ -117,6 +119,7 @@ def convierte(dirb,usos,base,log=print):
                 if k>4 and LN[ln][i].sum()<60 and any(x[0]==0 for x in cand):j=[x[0] for x in cand].index(0)       # el fondo negro de los destellos
                 if d[j]>900:desc.append(0x8000|md(LN[ln][i]))                # solo sirve a sprites: color fijo
                 else:desc.append(cand[j][0]);LN[ln][i]=demd(md(E[j]))
+        LNS.append([np.array(x) for x in LN]);LI.append(li)
         for ln in range(li,4):desc+=[0x8000|md(c) for c in LN[ln]]
         asig=lambda C,ln:colores.dist(np.asarray(C,float),LN[ln]).argmin(1)+1
         lin={q:int(a[i]) for i,q in enumerate(Q)};er=[0,0]
@@ -173,18 +176,54 @@ def convierte(dirb,usos,base,log=print):
     for (k,p),fs in cu.items():
         for f in fs:visto[f].add((k,p))
     seen=sorted(visto);nv=0;ta=[]
-    glob_=bytes(1 if p in com else 0 for p in range(256));S.pon(glob_,'d_comun')
+    glob_=bytes(1 if p in com or p>=0xf8 else 0 for p in range(256));S.pon(glob_,'d_comun')
+    VV=[];OBJ={}                                                       # OBJ[(dibujo,linea,lut)] = colores que se ven y peso de cada uso
     for f,key in enumerate(F):
-        P_,t=D[key];h_,d_=key[1],key[2];vs=visto.get(f)
+        vs=visto.get(f)
         if not vs:vs=visto[min(seen,key=lambda s:abs(s-f))];vs=set(sorted(vs)[:1])
-        V=[];hechas=set()
+        V=[];hechas={}
         for k,p in sorted(vs):
-            if p in com and k<5:kk=p;q=GL[p]
-            elif (k,p) in spal:kk=(k+1)<<8|p;q=spal[(k,p)]
+            if p in com and k<5:kk=p;q=GL[p];z=-1
+            elif (k,p) in spal:kk=(k+1)<<8|p;q=spal[(k,p)];z=k if q[0]<LI[k] else -1
             else:continue
-            if kk in hechas:continue
-            hechas.add(kk);lut=np.zeros(16,'u1');lut[1:15]=q[1];V.append((kk,q[0]<<13,lut))
-        if not V:V.append((com[0],GL[com[0]][0]<<13,np.array((0,)+GL[com[0]][1]+(0,),'u1')))
+            n=cu.get((k,p),{}).get(f,1)
+            if kk not in hechas:
+                lut=np.zeros(16,'u1');lut[1:15]=q[1];hechas[kk]=c=(key,z,q[0],lut.tobytes());V.append((kk,c))
+            c=hechas[kk];OBJ.setdefault(c,{});OBJ[c][p]=OBJ[c].get(p,0)+n
+        if not V:c=(key,-1,GL[com[0]][0],bytes((0,)+GL[com[0]][1]+(0,)));OBJ.setdefault(c,{com[0]:1});V.append((com[0],c))
+        VV.append(V)
+    # si no cabe todo, los dibujos con dos versiones de color casi iguales se quedan con una
+    porq=collections.defaultdict(list);alias={};ah=0;pe=0.
+    for c in OBJ:porq[c[0]].append(c)
+    def ve(c):l=LNS[c[1]] if c[1]>=0 else np.concatenate([np.zeros((30,3)),LL[0],LL[1]]).reshape(4,15,3);return l[c[2]][np.frombuffer(c[3],'u1')[1:15].astype(int)-1]
+    def coste(c,d):
+        if d[1]>=0 and d[1]!=c[1] or d[1]<0 and d[2]==2 and c[1]>4:return None      # en las pantallas sueltas la linea 2 es propia
+        h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];x=ve(d);y=ve(c)
+        return sum(n**.5*((((PS(p)-x)*colores.P3)**2).sum(1)*h).sum()-n**.5*((((PS(p)-y)*colores.P3)**2).sum(1)*h).sum() for p,n in OBJ[c].items())
+    tot=lambda:sum(len(D[c[0]][1])*32 for c in {(c[0],c[3]) for c in OBJ if c not in alias} for c in [c])
+    cand=[]
+    for q,cs in porq.items():
+        for c in cs:
+            for d in cs:
+                if c is d:continue
+                e=coste(c,d)
+                if e is not None:cand.append((max(e,0)/max(1,len(D[q][1])*32),c,d))
+    cand.sort(key=lambda x:x[0]);usado=set();T0=tot();quita=max(0,T0-MAXSPR);viv=collections.Counter((c[0],c[3]) for c in OBJ)
+    for e,c,d in cand:
+        if ah>=quita:break
+        if c in alias or c in usado or d in alias:continue
+        alias[c]=d;usado.add(d);viv[(c[0],c[3])]-=1;pe=e
+        if not viv[(c[0],c[3])]:ah+=len(D[c[0]][1])*32
+    log('sprites: %d octetos, sobran %d; %d versiones compartidas, la peor con error %.0f'%(T0,quita,len(alias),pe))
+    if os.environ.get('MWINF'):
+        R=collections.defaultdict(lambda:[0,0,0,0,0]);
+        for c,us in OBJ.items():
+            h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];d=alias.get(c,c);A,B_=ve(c),ve(d)
+            for p,n in us.items():
+                C=PS(p);x=R[p];x[0]+=n*h.sum();x[1]+=n*((((C-A)*colores.P3)**2).sum(1)*h).sum();x[2]+=n*((((C-B_)*colores.P3)**2).sum(1)*h).sum();x[3]+=c!=d;x[4]+=1
+        for p,x in sorted(R.items(),key=lambda q:-q[1][2]):log('pal %d pix %.2g error %.0f -> %.0f compartidas %d/%d linea %s'%(p,x[0],(x[1]/max(1,x[0]))**.5,(x[2]/max(1,x[0]))**.5,x[3],x[4],GL.get(p,('-',))[0]))
+    for f,key in enumerate(F):
+        P_,t=D[key];h_,d_=key[1],key[2];V=[(kk,)+(alias.get(c,c)[2]<<13,np.frombuffer(alias.get(c,c)[3],'u1')) for kk,c in VV[f]]
         if f in so:V.append((0xffff,3<<13,None))
         o=W(len(V),len(P_),len(t),d_*2,h_)
         for kk,ln,lut in V:
@@ -196,6 +235,19 @@ def convierte(dirb,usos,base,log=print):
         n=0
         for x,y,w_,hh in P_:o+=W(y,x,((w_-1)<<2|(hh-1))<<8|(w_*8),n);n+=w_*hh
         ta.append(o);nv+=len(V)
+    # --- los 14 cuadros del VDP de la placa (cautivos, anillos, HELP): ya son sprites de Mega Drive; solo cambian los colores
+    px=np.frombuffer(r[0x6bdb6:0x6bdb6+256*32],'u1').reshape(-1,32);px=np.stack([px>>4,px&15],-1).reshape(-1,8,8)
+    for f in range(14):
+        an,al,o_=r[0x6bc7c+f*4],r[0x6bc7d+f*4],B.W(0x6bc7e+f*4);q=0x6bcb4+o_;P_=[];tl=[]
+        for i in range(B.W(q)+1):
+            t=B.W(q+4+i*4);a_,b_=(t>>14)+1,(t>>12&3)+1;P_.append((r[q+2+i*4],r[q+3+i*4],a_,b_));tl.append(px[t&0x7ff:][:a_*b_])
+        tl=np.concatenate(tl);w=np.bincount(tl.ravel(),minlength=16)[1:].astype(float);V=[]
+        for p in PVDP[f]:
+            C=np.array([demd(B.W(0x6bd34+p*32+i*2)&0xeee) for i in range(1,16)],float);e=[(colores.dist(C,l).min(1)*w).sum() for l in LL];ln=int(np.argmin(e))
+            lut=np.zeros(16,'u1');lut[1:]=colores.dist(C,LL[ln]).argmin(1)+1;V.append((0xf8+p,(ln+2)<<13,S.pon(tile4(lut[tl]),dma=True)))
+        o=W(len(V),len(P_),len(tl),an,al)+b''.join(W(k,l)+L(a) for k,l,a in V);n=0
+        for x,y,w_,hh in P_:o+=W(y,x,((w_-1)<<2|(hh-1))<<8|(w_*8),n);n+=w_*hh
+        ta.append(o)
     S.pon(b''.join(L(S.pon(o)) for o in ta),'d_cuadros');log('%d cuadros, %d versiones'%(nF,nv))
     # --- letras
     S.pon(tile4(B.tp[:512]),'d_letras',al=32)
