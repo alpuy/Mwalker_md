@@ -33,6 +33,20 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 - Cuando el juego recoloca el mapa entero, compara antes de redibujar: casi siempre la imagen es la misma (ahorró 5 cuadros).
 - Si una escena no cabe en VRAM, une tiles que casi no se distinguen.
 
+### Cambiar de escena sin que se vea
+
+- **No reutilices un tile que aún está en pantalla.** Al soltarlo va a una lista aparte y solo pasa a libre cuando la tabla
+  de nombres nueva ya ha subido (`suelta` y `junta`). Si te quedas sin sitio, sube antes las tablas tal como estén (`tablas`).
+- **Vacía la cola antes de un envío inmediato** (`vacia`). Si no, un tile encargado antes sube después y machaca al nuevo:
+  una casilla suelta equivocada que no se corrige nunca.
+- **El desplazamiento, lo primero del retrazado** cuando sube una tabla entera. Si se queda sin tiempo, medio cuadro sale con
+  la posición vieja.
+- **No dibujes una fila a medio escribir.** El juego la marca antes de escribirla; `v_escr` avisa de que sigue en ello.
+- **Con la pantalla apagada, el bit de retrazado del VDP está siempre a 1.** Esperar a que baje cuelga la consola: usa el
+  contador de líneas (`$C00008`, `$E0` o más es retrazado).
+- **Un atajo en un efecto del juego puede dejar huecos.** El fundido circular dibuja puntos repetidos; saltarse la mitad
+  perdía dos casillas. Compara el conjunto de casillas del atajo con el del original antes de darlo por bueno.
+
 ## Sprites
 
 - Parte cada cuadro en la conversión, no en la consola, contando que cada sprite de más también cuesta: hay 80.
@@ -49,6 +63,9 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
   tapan. Los tiles ya están en VRAM: basta copiar la palabra de la tabla de nombres. Ponle un tope para que no gasten la lista.
 - **Para comprobar las capas, no compares colores.** Da a cada objeto una paleta propia en la placa de referencia y mira, píxel a
   píxel, si el dueño es el mismo en la consola. Vuelve a dibujar con todos delante para saber qué debería verse de cada uno.
+
+- **Ancla la trama de las sombras al suelo.** Una sombra tramada sobre un suelo tramado cambia de tono con cada píxel que se
+  mueve, y parece que parpadea. Desplázala un píxel cuando haga falta para que caiga siempre en los mismos puntos.
 
 ## Colores
 

@@ -378,6 +378,9 @@ cd_ini: movem.l d0-d7/a0-a6,-(sp)
         move.l  d0,R_CDL.w
         move.l  #R_CDB,R_CDR.w
         clr.w   R_CDN.w
+        clr.w   R_ASC
+        clr.b   R_ENC
+        clr.l   R_DIF
         clr.l   R_CDCO.w
         clr.l   R_CDCO+4.w
         move.l  #-1,R_CDFI.w

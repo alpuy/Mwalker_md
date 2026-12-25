@@ -24,6 +24,10 @@ El texto del final ocupa ocho pantallas; cada una se escribe cuando va a entrar 
 Cuando la cámara cruza un borde del mapa el juego recoloca las pantallas; si la imagen es la misma, `rebasa` evita
 redibujar los dos planos, que costaba cinco cuadros.
 
+Con Mega CD, los tiles que se sueltan no se reutilizan hasta que sube la tabla de nombres nueva (`R_DIF`, `suelta`, `junta`),
+y la pantalla solo se enciende dentro del retrazado. En el ascensor de la fase 12 los dos planos van por separado (`R_ASC`) y
+las paredes del plano B pierden la prioridad. Detalles en `trucos.md`.
+
 ## Ritmo
 
 El 68000 da para unos 128.000 ciclos por refresco. Jugando, cada refresco es un paso del juego, se dibuje o no:

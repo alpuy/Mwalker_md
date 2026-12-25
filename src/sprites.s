@@ -547,6 +547,27 @@ un_sprite:
         addi.w  #128,d0
         move.w  R_V+v_t2.w,d6
         addi.w  #128,d6
+        if SUB
+        cmpi.b  #$3f,14(a3)             ; la trama de una sombra cae siempre en los mismos puntos del suelo (que tambien es tramado):
+        bne.s   .nsm                    ; si no, al moverse un punto cambiaria de tono en cada cuadro
+        move.w  d6,d1
+        add.w   d0,d1
+        add.w   (a0),d1
+        add.w   2(a0),d1
+        add.w   R_V+v_wx+2.w,d1
+        add.w   R_V+v_wy+2.w,d1
+        btst    #8,d2
+        beq.s   .sm1
+        add.w   d4,d1
+        addq.w  #1,d1
+.sm1:   btst    #7,d2
+        beq.s   .sm2
+        add.w   d5,d1
+        addq.w  #1,d1
+.sm2:   andi.w  #1,d1
+        add.w   d1,d6
+.nsm:
+        endif
         subq.w  #1,d7
         btst    #7,d2
         bne     .volv

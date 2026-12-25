@@ -72,9 +72,9 @@ v_rama  rs.l 1                  ; dueno de cada pantalla modificable
 v_barr  rs.w 2
 v_ntx   rs.w 1                  ; sprites de texto
 v_ftx   rs.b 1
-v_nada  rs.b 1
+v_desp  rs.b 1                  ; hay una tabla de nombres nueva: el desplazamiento va con ella aunque no haya lista de sprites
 v_btx   rs.b 1
-v_nad2  rs.b 1
+v_escr  rs.b 1                  ; el juego esta a medias de escribir una pantalla: sus filas siguen pendientes
 v_cuad  rs.w 1
 v_pres  rs.w 1
 v_pista rs.w 1
@@ -121,6 +121,12 @@ R_CDR   equ R_CKEY+12           ; la acabada
 R_CDN   equ R_CKEY+16           ; octetos que tiene
 R_CDFI  equ R_CKEY+18           ; filas del plano A cambiadas desde el ultimo encargo
 R_CDCO  equ R_CKEY+22           ; y columnas (64 bits)
+; con Mega CD: ranuras sueltas que aun se ven; no se vuelven a usar hasta que suba la tabla de nombres nueva
+R_DIF   equ $ffff5f4a           ; primera (0 = ninguna)
+R_DIU   equ $ffff5f4c           ; ultima
+R_ASC   equ $ffff5f58           ; los dos planos van cada uno por su lado (ascensor): el fondo pierde sus paredes delanteras. Cuadros que quedan
+R_ENC   equ $ffff5f5a           ; octeto: la pantalla esta encendida
+R_DES   equ $ffff5f50           ; desplazamientos que se estan viendo (4 palabras: x A, x B, y A, y B)
 v_clav  equ v_map                   ; clave del dibujo que busca sitio (v_map solo se usa al dibujar fondos)
 ; colores de las lineas 0 y 1 al principio; las otras dos son fijas y se cargan con la escena
 
@@ -250,7 +256,10 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         dbra    d1,.cd0
         bra.s   .tarde
 .cd1:
-        ; envios preparados
+        tst.b   R_V+v_desp.w            ; con tablas enteras en la cola el retrazado no da para todo: el desplazamiento, lo primero
+        beq.s   .cd5
+        bsr     despl
+.cd5:   ; envios preparados
         lea     R_COLA.w,a0
         move.w  R_V+v_cola.w,d0
         sub.w   a0,d0
@@ -269,8 +278,14 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         beq.s   .cd2
         bsr     cd_envios
 .cd2:   tst.w   R_V+v_hecho.w
-        beq.s   .nosp
-        clr.w   R_V+v_hecho.w
+        bne.s   .sih
+        bra.s   .nosp
+.sih:
+        tst.b   R_V+v_cd.w
+        beq.s   .cd6
+        cmpi.b  #$e0,4(a5)              ; los envios se han comido el retrazado: la lista de sprites, en el siguiente, que si no salen cortados
+        bcs     .nosp
+.cd6:   clr.w   R_V+v_hecho.w
         tst.b   R_V+v_cd.w
         beq.s   .cd4
         bsr     cd_sat
@@ -282,17 +297,7 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         move.l  #$40000080|((VSAT&$3fff)<<16)|(VSAT>>14),R_V+v_t1.w
         move.w  R_V+v_t1.w,(a5)
         move.w  R_V+v_t2.w,(a5)
-.cd3:   ; desplazamientos
-        move.l  #$40000000|((VHSC&$3fff)<<16)|(VHSC>>14),(a5)
-        move.w  R_V+v_wx.w,d0
-        neg.w   d0
-        move.w  d0,-4(a5)
-        move.w  R_V+v_wx+2.w,d0
-        neg.w   d0
-        move.w  d0,-4(a5)
-        move.l  #$40000010,(a5)
-        move.w  R_V+v_wy.w,-4(a5)
-        move.w  R_V+v_wy+2.w,-4(a5)
+.cd3:   bsr     despl
 .nosp:  tst.w   R_V+v_cram.w
         beq     .nocr
         clr.w   R_V+v_cram.w
@@ -306,6 +311,13 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         beq.s   .ap
         moveq   #$74,d0
         ori.w   #$8100,d0
+        tst.b   R_V+v_cd.w              ; con Mega CD se enciende solo dentro del retrazado: nada de cuadros a medias
+        beq.s   .ap
+        tst.b   R_ENC
+        bne.s   .ap
+        st      R_ENC
+.ap3:   cmpi.b  #$e0,4(a5)              ; (apagada, el bit de retrazado esta siempre puesto: hay que mirar la linea)
+        bcs.s   .ap3
 .ap:    move.w  d0,(a5)
         jsr     sonar
         bsr     mandos
@@ -357,6 +369,26 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
 .pr:    bsr     prep_sin
 .fin:   movem.l (sp)+,d0-d7/a0-a6
         jmp     $1d0a
+
+; desplazamientos de los planos (a5 = VDPC)
+despl:
+        clr.b   R_V+v_desp.w
+        tst.b   R_V+v_cd.w
+        beq.s   .nds
+        move.l  R_V+v_wx.w,R_DES
+        move.l  R_V+v_wy.w,R_DES+4
+.nds:
+        move.l  #$40000000|((VHSC&$3fff)<<16)|(VHSC>>14),(a5)
+        move.w  R_V+v_wx.w,d0
+        neg.w   d0
+        move.w  d0,-4(a5)
+        move.w  R_V+v_wx+2.w,d0
+        neg.w   d0
+        move.w  d0,-4(a5)
+        move.l  #$40000010,(a5)
+        move.w  R_V+v_wy.w,-4(a5)
+        move.w  R_V+v_wy+2.w,-4(a5)
+        rts
 
 ; $3086: el juego espera al siguiente cuadro
 espera: move.b  #1,R_V+v_esp.w
@@ -823,6 +855,7 @@ g_descomp:
         jmp     $200ce
 ; $7B40: d1+1 rectangulos de la lista a0 sobre a2
 g_rect: movem.l d0/d2-d7/a3-a6,-(sp)
+        st      R_V+v_escr.w
         move.l  a2,d0                   ; una lista conocida sobre una pagina lisa ya esta compuesta en la ROM
         rol.w   #4,d0
         andi.w  #15,d0
@@ -843,6 +876,7 @@ g_rect: movem.l d0/d2-d7/a3-a6,-(sp)
         bsr     p_pon
         move.l  4(a4),a0
         moveq   #-1,d1
+        clr.b   R_V+v_escr.w
         movem.l (sp)+,d0/d2-d7/a3-a6
         rts
 .no:    moveq   #0,d7
@@ -865,6 +899,7 @@ g_rect: movem.l d0/d2-d7/a3-a6,-(sp)
         beq.s   .p
         addq.l  #1,a0
 .p:     dbra    d1,.r
+        clr.b   R_V+v_escr.w
         movem.l (sp)+,d0/d2-d7/a3-a6
         rts
 ; a1 = direccion de la placa ($40xxxx) -> a4 en RAM; marca la fila
@@ -891,12 +926,14 @@ dir_ram: movem.l d0-d2/a0/a2,-(sp)
         rts
 ; $7BB4: borra d4+1 x d5+1 desde a1
 g_hueco: move.l a4,-(sp)
+        st      R_V+v_escr.w
 .f:     bsr     dir_ram
         move.w  d4,d6
 .c:     clr.w   (a4)+
         dbra    d6,.c
         lea     $80(a1),a1
         dbra    d5,.f
+        clr.b   R_V+v_escr.w
         move.l  (sp)+,a4
         rts
 ; $20232: empieza un fundido entre fases: se preparan las cuatro pantallas de origen (ED46) y de destino (ED48)
@@ -940,7 +977,7 @@ g_dis0: movem.l d1-d6/a0-a2,-(sp)
 g_paso: moveq   #4,d0
         btst    #1,$ffffe088.w          ; pantalla apagada: no hay nada que ver, directo a la copia final
         beq.s   .fin
-        cmpi.w  #32,d5
+        cmpi.w  #26,d5              ; con 27 o mas ya se saltaria casillas
         bcc.s   .a
         moveq   #8,d0
         cmpi.w  #16,d5
@@ -1157,6 +1194,7 @@ g_mez1: moveq   #0,d5
         bra.s   g_mez
 g_mez2: moveq   #1,d5
 g_mez:  movem.l d0-d7/a0-a4,-(sp)
+        st      R_V+v_escr.w
         move.l  a0,d6
         moveq   #0,d1                   ; fila
 .y:     bsr     dir_ram
@@ -1181,6 +1219,7 @@ g_mez:  movem.l d0-d7/a0-a4,-(sp)
         addq.w  #1,d1
         cmpi.w  #32,d1
         bcs.s   .y
+        clr.b   R_V+v_escr.w
         movem.l (sp)+,d0-d7/a0-a4
         rts
 ; $15948: pantalla entera sin comprimir de a1 (ROM) a a0; deja a1 detras
@@ -1195,6 +1234,7 @@ g_plana: movem.l d0-d1,-(sp)
         rts
 ; $1AAEC: 16 filas de 27 desde a0 a a1, con prioridad
 g_27:   movem.l d4-d5/a4,-(sp)
+        st      R_V+v_escr.w
         moveq   #15,d5
 .y:     bsr     dir_ram
         moveq   #26,d4
@@ -1204,6 +1244,7 @@ g_27:   movem.l d4-d5/a4,-(sp)
         dbra    d4,.x
         lea     $80(a1),a1
         dbra    d5,.y
+        clr.b   R_V+v_escr.w
         movem.l (sp)+,d4-d5/a4
         rts
 
@@ -1234,7 +1275,12 @@ que_escena:
 .g:     rts
 .t:     dc.b    $03,$01,$65,$02,$ff,$04,$46,$43,$62,$05
         even
-fondo:  btst    #1,$ffffe088.w
+fondo:  tst.b   R_V+v_cd.w
+        beq.s   .nj
+        cmpi.w  #R_COLA,R_V+v_cola.w    ; lo encargado ya esta en la VRAM
+        bne.s   .nj
+        bsr     junta
+.nj:    btst    #1,$ffffe088.w
         bne.s   .enc
         clr.w   R_V+v_ver.w
         move.b  #1,R_V+v_forz.w
@@ -1329,7 +1375,29 @@ fondo:  btst    #1,$ffffe088.w
 .s2:    addq.w  #2,d7
         cmpi.w  #4,d7
         bcs     .pl
-        tst.b   R_V+v_forz.w
+        tst.b   R_V+v_cd.w
+        beq.s   .nas
+        moveq   #0,d0
+        cmpi.b  #12,$ffffe126.w         ; ascensor? solo en la fase 12: en las vinetas tambien van por separado
+        bne.s   .igu
+        move.w  R_V+v_wx.w,d0
+        sub.w   R_V+v_wx+2.w,d0
+        move.w  R_V+v_wy.w,d1
+        sub.w   R_V+v_wy+2.w,d1
+        andi.w  #$ff,d1
+        or.w    d1,d0
+        beq.s   .igu
+        tst.w   R_ASC
+        bne.s   .asi
+        move.w  #1,R_V+v_camb+2.w
+.asi:   move.w  #8,R_ASC
+        bra.s   .nas
+.igu:   tst.w   R_ASC
+        beq.s   .nas
+        subq.w  #1,R_ASC
+        bne.s   .nas
+        move.w  #1,R_V+v_camb+2.w
+.nas:   tst.b   R_V+v_forz.w
         bne     redibuja
         moveq   #0,d7
 .mv:    move.w  d7,-(sp)
@@ -1504,7 +1572,8 @@ cambia: bsr     suelta_gua
         rts
 
 ; la tabla de nombres del plano d7 entera, a la vez que el desplazamiento nuevo
-tabla:  move.l  #R_NOM&$ffffff,d0
+tabla:  st      R_V+v_desp.w
+        move.l  #R_NOM&$ffffff,d0
         move.w  #VPLA,d1
         tst.w   d7
         bne.s   .b
@@ -1526,16 +1595,26 @@ tabla:  move.l  #R_NOM&$ffffff,d0
 plano:  move.w  d7,R_V+v_plano.w
         move.l  R_V+v_tab.w,a0
         move.l  4(a0,d7.w),R_V+v_map.w
-        move.w  #$8000,R_V+v_mpri.w
+        move.w  #$e000,R_V+v_mpri.w
         tst.w   d7
         beq.s   .a
         move.l  8(a0),R_V+v_map.w
-        clr.w   R_V+v_mpri.w
+        tst.b   R_V+v_cd.w
+        beq.s   .a
+        tst.w   R_ASC
+        beq.s   .a
+        move.w  #$6000,R_V+v_mpri.w
 .a:     rts
 
 redibuja:
-        move.w  #$8134,VDPC
+        tst.b   R_V+v_cd.w
+        beq.s   .ap
+        bsr     apaga
+        clr.b   R_ENC
+        clr.w   R_DIF
+.ap:    move.w  #$8134,VDPC
         clr.w   R_V+v_ver.w
+        bsr     vacia
         move.w  #1,R_V+v_inm.w
         moveq   #0,d0
         move.l  d0,R_GUA
@@ -1585,12 +1664,14 @@ redibuja:
         cmpi.w  #4,d7
         bcs.s   .p
         clr.w   R_V+v_inm.w
+        tst.b   R_V+v_escr.w
+        bne.s   .s2
         lea     R_SUC.w,a0
         moveq   #31,d1
         moveq   #0,d0
 .s:     move.l  d0,(a0)+
         dbra    d1,.s
-        tst.b   R_V+v_cd.w
+.s2:    tst.b   R_V+v_cd.w
         beq.s   .ncd
         move.l  #-1,R_CDFI.w
 .ncd:   ; las dos tablas de nombres de una vez
@@ -1783,11 +1864,109 @@ borra:  tst.w   d7
         bne.s   .s
         move.w  (a6,d2.w),d1
         clr.w   (a3,d1.w)
-        move.w  R_V+v_libre.w,(a6,d2.w)
-        move.w  d2,R_V+v_libre.w
+        bsr     suelta
 .s:     adda.w  a5,a1
         dbra    d6,.l
         rts
+; la ranura d2 (*2) queda libre; a6 = R_TIL. Con Mega CD, cuando deje de verse
+suelta: tst.b   R_V+v_cd.w
+        beq.s   .ya
+        tst.w   R_DIF
+        bne.s   .o
+        move.w  d2,R_DIU
+.o:     move.w  R_DIF,(a6,d2.w)
+        move.w  d2,R_DIF
+        rts
+.ya:    move.w  R_V+v_libre.w,(a6,d2.w)
+        move.w  d2,R_V+v_libre.w
+        rts
+; las sueltas pasan a libres
+junta:  movem.l d2/a6,-(sp)
+        move.w  R_DIF,d2
+        beq.s   .n
+        lea     R_TIL.w,a6
+        move.w  R_DIU,d2
+        move.w  R_V+v_libre.w,(a6,d2.w)
+        move.w  R_DIF,R_V+v_libre.w
+        clr.w   R_DIF
+.n:     movem.l (sp)+,d2/a6
+        rts
+; la cola, ahora mismo: si un tile encargado antes sube despues de reutilizarse su ranura con un envio inmediato, lo machaca
+vacia:  movem.l d0/a0/a5,-(sp)
+        lea     VDPC,a5
+        lea     R_COLA.w,a0
+        move.w  R_V+v_cola.w,d0
+        sub.w   a0,d0
+        lsr.w   #4,d0
+        beq.s   .q
+        tst.w   R_V+v_ver.w
+        beq.s   .c1
+.a:     cmpi.b  #$e0,4(a5)              ; por el contador de lineas: con la pantalla apagada el bit de retrazado no baja nunca
+        bcc.s   .a
+.b:     cmpi.b  #$e0,4(a5)
+        bcs.s   .b
+        bra.s   .c1
+.c0:    move.l  (a0)+,(a5)
+        move.l  (a0)+,(a5)
+        move.l  (a0)+,(a5)
+        move.l  (a0)+,(a5)
+.c1:    dbra    d0,.c0
+        move.w  #$8f02,(a5)
+        move.w  #R_COLA,R_V+v_cola.w
+        clr.w   R_V+v_ncol.w
+        clr.b   R_V+v_btx.w
+.q:     movem.l (sp)+,d0/a0/a5
+        rts
+; las dos tablas de nombres a la VRAM tal como estan, cada una en un retrazado: las casillas aun sin redibujar siguen ensenando lo de antes
+tablas: tst.w   R_V+v_ver.w
+        beq.s   .q
+        movem.l d0-d1/a5,-(sp)
+        moveq   #6,d1                   ; si la camara ha saltado, lo viejo y lo nuevo no casan: mejor a oscuras
+.s:     lea     R_DES,a5
+        move.w  (a5,d1.w),d0
+        lea     R_V+v_wx.w,a5
+        sub.w   (a5,d1.w),d0
+        addq.w  #8,d0
+        cmpi.w  #16,d0
+        bhi.s   .salto
+        subq.w  #2,d1
+        bpl.s   .s
+        lea     VDPC,a5
+        moveq   #0,d0
+        bsr.s   .una
+        moveq   #1,d0
+        bsr.s   .una
+.fin:   movem.l (sp)+,d0-d1/a5
+.q:     rts
+.salto: bsr     apaga
+        bra.s   .fin
+.una:   cmpi.b  #$e0,4(a5)
+        bcc.s   .una
+.b:     cmpi.b  #$e0,4(a5)
+        bcs.s   .b
+        move.l  #$8f029408,(a5)
+        move.l  #$93009700|((R_NOM>>17)&$7f),(a5)
+        move.w  #$9500,(a5)
+        move.l  #$40000083,d1
+        tst.w   d0
+        bne.s   .pb
+        move.w  #$9600|((R_NOM>>9)&$ff),(a5)
+        bra.s   .d
+.pb:    move.w  #$9600|(((R_NOM+$1000)>>9)&$ff),(a5)
+        move.l  #$60000083,d1
+.d:     move.l  d1,-(sp)
+        move.w  (sp)+,(a5)
+        move.w  (sp)+,(a5)
+        rts
+; apaga la pantalla sin cortar el cuadro que se esta viendo
+apaga:  tst.w   R_V+v_ver.w
+        beq.s   .q
+.w:     cmpi.b  #$e0,VDPC+4
+        bcs.s   .w
+        move.w  #$8134,VDPC
+        clr.w   R_V+v_ver.w
+        clr.b   R_ENC
+.q:     rts
 
 ; pantalla que toca en (d2 columna, d1 fila) del plano: -> a0 puntero, d6 = $8000 si va con prioridad
 que_pag: move.w R_V+v_plano.w,d0
@@ -2071,8 +2250,11 @@ celdas: move.l  R_V+v_map.w,a2
         lea     R_RAN.w,a3
         lea     R_REF.w,a4
         lea     R_TIL.w,a6
-        move.w  R_V+v_mpri.w,d5
-        subq.w  #1,d7
+        move.w  #$8000,d5
+        tst.w   R_V+v_plano.w
+        beq.s   .pa
+        moveq   #0,d5
+.pa:    subq.w  #1,d7
 .c:     move.w  (a0)+,d0
         or.w    d6,d0
         move.w  d0,d1
@@ -2085,7 +2267,7 @@ celdas: move.l  R_V+v_map.w,a2
         add.w   d1,d1
         move.w  (a3,d1.w),d4
         beq.s   .nueva
-.hay:   andi.w  #$e000,d3               ; el bit 15 de la tabla: paredes que tapan a quien sale por una puerta
+.hay:   and.w   R_V+v_mpri.w,d3               ; el bit 15 de la tabla: paredes que tapan a quien sale por una puerta
         and.w   d5,d0
         or.w    d0,d3
         addq.w  #1,(a4,d4.w)
@@ -2103,14 +2285,15 @@ celdas: move.l  R_V+v_map.w,a2
         rts
 .libre: move.w  (a6,d2.w),d1
         clr.w   (a3,d1.w)
-        move.w  R_V+v_libre.w,(a6,d2.w)
-        move.w  d2,R_V+v_libre.w
+        bsr     suelta
         dbra    d7,.c
         rts
 .nueva: move.w  R_V+v_libre.w,d4
         beq     .sin
         tst.w   R_V+v_inm.w
         beq.s   .nn
+        tst.b   R_V+v_cd.w
+        bne.s   .nn
         addq.w  #1,R_V+v_nue.w
         cmpi.w  #160,R_V+v_nue.w        ; casi todo cambia: mejor a oscuras que con tiles mezclados
         bne.s   .nn
@@ -2131,15 +2314,27 @@ celdas: move.l  R_V+v_map.w,a2
         bsr     envia
         movem.l (sp)+,d0/a5
         bra     .hay
-.sin:   addq.w  #1,R_V+v_falta.w
+.sin:   tst.b   R_V+v_cd.w
+        beq.s   .sin2
+        tst.w   R_DIF
+        beq.s   .sin2
+        tst.w   R_V+v_inm.w             ; ya no queda sitio sin pisar lo que se ve
+        beq.s   .sin1
+        bsr     vacia
+        bsr     tablas
+.sin1:  bsr     junta
+        bra     .nueva
+.sin2:  addq.w  #1,R_V+v_falta.w
         moveq   #0,d3
         bra     .pon
 
 ; filas cambiadas por el juego (hasta 5 por cuadro) y repaso continuo de una mas
 sucias: lea     R_V.w,a1
         tst.w   v_haysu(a1,d7.w)
-        bne.s   .hay
-        rts
+        beq.s   .q
+        tst.b   R_V+v_escr.w            ; la fila se marca antes de escribirla: dibujada ahora se quedaria a medias
+        beq.s   .hay
+.q:     rts
 .hay:   bsr     suelta_gua
         bsr     plano
         lea     R_V.w,a1
@@ -2150,6 +2345,12 @@ sucias: lea     R_V.w,a1
         lea     64(a2),a2
 .a:     move.w  v_reg(a1,d7.w),d4
         move.w  #4,R_V+v_t1.w           ; filas por cuadro y plano
+        tst.b   R_V+v_cd.w
+        beq.s   .cua
+        btst    #1,$ffffed42.w          ; con Mega CD, el doble en los fundidos entre fases
+        beq.s   .cua
+        move.w  #8,R_V+v_t1.w
+.cua:
         move.w  v_barr(a1,d7.w),d1       ; se empieza donde se quedo
         moveq   #29,d6
 .f:     cmpi.w  #30,d1
@@ -2175,7 +2376,13 @@ sucias: lea     R_V.w,a1
         btst    d5,d3
         beq.s   .no
         subq.w  #1,R_V+v_t1.w
-        bmi.s   .lleno
+        bpl.s   .cab
+        tst.b   R_V+v_cd.w              ; con Mega CD, si son muchas entran todas a la vez (vinetas), salvo en los fundidos entre fases
+        beq     .lleno
+        btst    #1,$ffffed42.w
+        bne     .lleno
+        move.w  #1,R_V+v_inm.w
+.cab:
         move.l  (a2,d0.w),d3
         bclr    d5,d3
         move.l  d3,(a2,d0.w)
@@ -2186,12 +2393,20 @@ sucias: lea     R_V.w,a1
         move.w  d1,-(sp)
         bsr     dib_fila
         move.w  (sp)+,d1
+        tst.w   R_V+v_inm.w
+        bne.s   .nsu
         bsr     sube_fila
-        movem.l (sp)+,d4/d6-d7/a1-a2
+.nsu:   movem.l (sp)+,d4/d6-d7/a1-a2
 .no:    move.w  (sp)+,d1
         addq.w  #1,d1
         dbra    d6,.f
-        ; nada pendiente a la vista: lo de fuera se dibujara al entrar
+        tst.w   R_V+v_inm.w
+        beq.s   .nm
+        clr.w   R_V+v_inm.w
+        movem.l d7/a1-a2,-(sp)
+        bsr     tabla
+        movem.l (sp)+,d7/a1-a2
+.nm:    ; nada pendiente a la vista: lo de fuera se dibujara al entrar
         moveq   #0,d0
         moveq   #15,d2
 .z:     move.l  d0,(a2)+

@@ -228,12 +228,13 @@ def convierte(dirb,usos,base,log=print):
         def linea(q,C,w):
             if q in lin:return lin[q]
             return int(np.argmin([(colores.dist(C,l).min(1)*w).sum() for l in LN]))
+        vin={int(c) for z,a,f,fin,v in lis if k<5 and (z==k or a==0x25110) for c in np.unique(v&0x1fff)}   # las vinetas nunca tapan
         T=[bytes(32)];ti={bytes(32):0};maps=[]
         for q in(0,1):
             M=np.zeros(8192,'u2');cs=sorted(cod[q])
             for c in cs:
                 p=c>>6&127;C=np.array([rgb(x) for x in P[p]]);ln=linea(('t',p),C,np.ones(8));lut=casi[('t',p)].copy() if k<5 and ('t',p) in casi else asig(C,ln)
-                par=q==1 and (k in(0,4) and (p in PAR or c in PARC) or k==1 and c in QUICIO)
+                par=q==1 and c not in vin and (k in(0,4) and (p in PAR or c in PARC) or k==1 and c in QUICIO)
                 if q==0 or par and C[0].sum()<60:lut[0]=0
                 d=tile4(lut[px(c)][None])[0].tobytes()
                 if d not in ti:ti[d]=len(T);T.append(d)

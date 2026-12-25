@@ -33,9 +33,26 @@ Con `MWCD=1`, `test/md.py` crea una BIOS de mentira que solo lleva la firma. Le 
 y Word RAM, los últimos 4.096 saltos del contador de programa, ciclos por instrucción y accesos a direcciones donde no hay
 nada. Esto último (`malos()`) encuentra enseguida los operandos de hardware que se escaparon.
 
+## Comparar píxel a píxel con la placa
+
+La consola no tiene los mismos colores, así que restar las dos imágenes no sirve. Lo que ha funcionado:
+
+1. Con la RAM que tiene la consola en ese cuadro, dibuja lo que enseñaría la placa. Es el mismo programa, así que sus tablas
+   de fondos y sprites están ahí.
+2. Aprende, a lo largo de la partida, qué color de la consola le toca a cada color de la placa.
+3. Señala los trozos de 8x8 donde muchos píxeles no llevan el color que suele tocarles.
+4. Para el parpadeo, busca lo que cambia en un cuadro y vuelve en el siguiente, y mira si la placa también lo hace. El foco
+   del baile, por ejemplo, parpadea en la recreativa.
+
+Falsos positivos habituales: retratos que la placa amplía, cargas y suelos tramados cuando la cámara se mueve un píxel.
+Mira siempre la imagen, y a tamaño real: al reducirla, las tramas inventan colores.
+
+Empezar una prueba en la segunda o tercera fase de una ronda deja restos de la anterior que en una partida seguida no salen.
+
 ## Lo mínimo antes de dar por buena una versión
 
-1. Las 13 fases sin cuelgues, con y sin Mega CD.
+1. Las 13 fases sin cuelgues, con y sin Mega CD, al menos 1.800 cuadros cada una y mirando que siga habiendo dibujos nuevos
+   (`v_cuad`): un cuelgue al entrar en juego se escapa de una prueba corta.
 2. Las casillas de fondo, en todas las fases.
 3. Una partida completa hasta los créditos.
 4. Mirar los vídeos. Los números no ven un color feo.
