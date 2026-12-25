@@ -31,6 +31,9 @@ lista vieja; aquí la interrupción lo apunta (`v_pend`) y el dibujo se hace en 
 (`espera`, en `$3086`). La VRAM solo se escribe si la interrupción entra a tiempo (`.tarde`): fuera del retrazado es muy lenta.
 Los últimos huecos de la cola de envíos se reservan para filas, columnas y tablas de fondo.
 
+Si los retrasos se repiten (`R_APR`), `g_dib` apunta las sombras y los destellos solo en cuadros alternos; los disparos,
+nunca. Se saltan antes de entrar en la lista, así que ahorran también la búsqueda y el envío de su dibujo.
+
 Para medir fluidez hay que contar imágenes repetidas en pantalla. `v_cuad` cuenta cuadros preparados y no sirve: un
 cuadro preparado con la lista vieja también suma.
 

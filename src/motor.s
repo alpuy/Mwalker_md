@@ -33,6 +33,7 @@ R_CKEY  equ $ffffbc48           ; sprites en VRAM: direccion de los datos
 R_CINF  equ $ffffbce8           ; primer trozo, trozos
 R_CSEL  equ $ffffbd38           ; cuadro en que se uso
 R_CTRO  equ $ffffbd60           ; dueno de cada trozo
+R_APR   equ $ffffbdbc           ; octeto: cuanto retraso lleva el juego ultimamente (0-60); desde 12 sombras y destellos se alternan
 R_BCOL  equ $ffffbdc0           ; columnas para la VRAM (4)
 R_SUC   equ $ffffbec0           ; filas cambiadas: 16 pantallas x 2 planos
 R_PTR   equ $ffffbf40           ; 16 punteros de pantalla
@@ -300,6 +301,10 @@ espera: move.b  #1,R_V+v_esp.w
         rts
 .ya:    clr.b   R_V+v_pend.w            ; la interrupcion ya paso: su trabajo se hace ahora, como si acabase de llegar
         move.b  #2,R_V+v_esp.w
+        cmpi.b  #52,R_APR.w
+        bcc.s   .yb
+        addq.b  #8,R_APR.w
+.yb:
         pea     espera(pc)
         move.w  sr,-(sp)
         move.w  #$2700,sr
@@ -2257,8 +2262,10 @@ sprites:
         tst.b   R_V+v_apur.w
         beq.s   .cal
         subq.b  #1,R_V+v_apur.w
-.cal:
-        move.w  R_V+v_ntx.w,d0
+.cal:   tst.b   R_APR.w
+        beq.s   .cal2
+        subq.b  #1,R_APR.w
+.cal2:  move.w  R_V+v_ntx.w,d0
         move.w  d0,R_V+v_nsp.w
         lsl.w   #3,d0
         lea     R_SAT.w,a6
@@ -3084,7 +3091,25 @@ g_dib:  move.w  6(a6),d0
         move.b  d7,d3
         moveq   #0,d6
         move.b  1(a6),d6
+        cmpi.b  #12,R_APR.w             ; con el juego retrasado, sombras y destellos en cuadros alternos
+        bcs.s   .5a
+        cmpi.b  #$3f,8(a6)
+        beq.s   .alt
+        moveq   #0,d4
+        move.b  9(a6),d4
+        lea     .des(pc),a0
+        tst.b   (a0,d4.w)
+        beq.s   .5a
+.alt:   move.w  R_V+v_cuad.w,d4
+        eor.w   d6,d4
+        btst    #0,d4
+        beq.s   .5a
         lsl.w   #4,d6
+        add.w   $ffffe132.w,d6
+        movea.w d6,a0
+        clr.l   (a0)
+        rts
+.5a:    lsl.w   #4,d6
         add.w   $ffffe132.w,d6
         movea.w d6,a0
         move.b  d0,(a0)+
@@ -3134,6 +3159,16 @@ g_dib:  move.w  6(a6),d0
         lea     $ffffdb00.w,a0
         bra.s   .8
 .no:    jmp     $367c
+.des:   ; colores de los destellos (los disparos no: tienen que verse siempre)
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,1,1,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        dc.b    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+        even
 ; $1B1C2: en que zona del mapa esta el objeto. Lo normal (sigue dentro de la suya y es de las sencillas) se resuelve aqui
 g_zona: lea     $6b004,a0
         move.w  $ffffe118.w,d0
@@ -3282,6 +3317,7 @@ esc3:   tst.b   $1d(a4)
         beq.s   .no
         jmp     $3d80
 .no:    rts
+        even
 ; $3B06: golpes entre los 13 objetos de $C840 y los 16 de $C240. Los que cuentan se apuntan una vez
 g_choque:
         lea     -36(sp),sp
