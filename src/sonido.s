@@ -1217,7 +1217,6 @@ mezcla: moveq   #2,d0
 .v:     tst.w   vN(a6)
         beq.s   .v1
         bsr     decodifica
-        moveq   #1,d6
 .v1:    lea     TVOZ(a6),a6
         dbra    d7,.v
         tst.w   d6
@@ -1251,6 +1250,9 @@ decodifica:
         movea.l vPTR(a6),a0
         moveq   #0,d0
         move.b  (a0)+,d0
+        bmi     .cruda
+        cmpi.w  #31*256,vNIV(a6)        ; ni se oye
+        beq     .calla16
         add.w   d0,d0
         lsl.w   #8,d0
         lea     d_dif,a2
@@ -1270,7 +1272,8 @@ decodifica:
         add.b   1(a2,d0.w),d3
         move.b  (a3,d3.w),(a1)+
         endr
-.ya:    move.l  a0,vPTR(a6)
+.ya:    moveq   #1,d6
+.muda:  move.l  a0,vPTR(a6)
         move.w  d3,vY(a6)
         subq.w  #1,vN(a6)
         bne.s   .q
@@ -1311,14 +1314,110 @@ decodifica:
 .d4:    move.b  d1,(a1)+
         dbra    d4,.l
         bra     .ya
-.c1:    bsr.s   .tope
+.c1:    bsr     .tope
         bra.s   .d1
-.c2:    bsr.s   .tope
+.c2:    bsr     .tope
         bra.s   .d2
-.c3:    bsr.s   .tope
+.c3:    bsr     .tope
         bra.s   .d3
-.c4:    bsr.s   .tope
+.c4:    bsr     .tope
         bra.s   .d4
+; sin comprimir
+.cruda: addq.l  #1,a0
+        move.w  vNIV(a6),d0
+        beq     .igual
+        cmpi.w  #31*256,d0              ; ni se oye
+        beq     .calla
+        lea     d_niv,a3
+        adda.w  d0,a3
+        moveq   #0,d3
+        tst.w   d6
+        bne     .nsum
+        rept    32
+        move.b  (a0)+,d3
+        move.b  (a3,d3.w),(a1)+
+        endr
+        bra     .ya
+.calla16:
+        moveq   #0,d3
+        lea     16(a0),a0
+        bra     .muda
+.calla: lea     32(a0),a0
+        bra     .muda
+.igual: tst.w   d6
+        bne.s   .isum
+        rept    8
+        move.l  (a0)+,(a1)+
+        endr
+        bra     .ya
+.isum:  moveq   #7,d4
+.i:
+        move.b  (a0)+,d1
+        add.b   (a1),d1
+        bvs.s   .ic0
+.id0:   move.b  d1,(a1)+
+        move.b  (a0)+,d1
+        add.b   (a1),d1
+        bvs.s   .ic1
+.id1:   move.b  d1,(a1)+
+        move.b  (a0)+,d1
+        add.b   (a1),d1
+        bvs.s   .ic2
+.id2:   move.b  d1,(a1)+
+        move.b  (a0)+,d1
+        add.b   (a1),d1
+        bvs.s   .ic3
+.id3:   move.b  d1,(a1)+
+        dbra    d4,.i
+        bra     .ya
+.ic0:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .id0
+.ic1:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .id1
+.ic2:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .id2
+.ic3:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .id3
+.nsum:  moveq   #7,d4
+.n:
+        move.b  (a0)+,d3
+        move.b  (a3,d3.w),d1
+        add.b   (a1),d1
+        bvs.s   .nc0
+.nd0:   move.b  d1,(a1)+
+        move.b  (a0)+,d3
+        move.b  (a3,d3.w),d1
+        add.b   (a1),d1
+        bvs.s   .nc1
+.nd1:   move.b  d1,(a1)+
+        move.b  (a0)+,d3
+        move.b  (a3,d3.w),d1
+        add.b   (a1),d1
+        bvs.s   .nc2
+.nd2:   move.b  d1,(a1)+
+        move.b  (a0)+,d3
+        move.b  (a3,d3.w),d1
+        add.b   (a1),d1
+        bvs.s   .nc3
+.nd3:   move.b  d1,(a1)+
+        dbra    d4,.n
+        bra     .ya
+.nc0:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .nd0
+.nc1:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .nd1
+.nc2:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .nd2
+.nc3:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
+        addi.b  #$80,d1
+        bra.s   .nd3
 .tope:  tst.b   d1
         bpl.s   .t
         moveq   #$7f,d1

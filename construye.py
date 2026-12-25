@@ -24,7 +24,7 @@ def parchea(im,s):
     def pon(a,*x):
         o=b''.join(x);im[a:a+len(o)]=o
     J=lambda n:b'\x4e\xb9'+L(s[n]);JM=lambda n:b'\x4e\xf9'+L(s[n]);NOP=W(0x4e71);RTS=W(0x4e75)
-    pon(0x1db6,W(0x6012));pon(0x1dca,b'\x20\x3c'+L(0xffffbf90),NOP);pon(0x1e1c,JM('e_prep'))
+    pon(0x1db6,W(0x6012));pon(0x1dca,b'\x20\x3c'+L(0xffffbf90),NOP);pon(0x1e1c,JM('e_prep'));pon(0x3086,JM('espera'));pon(0x26da,JM('g_dib'));pon(0x3b06,JM('g_choque'));pon(0x1b1c2,JM('g_zona'));pon(0x1b4ac,JM('g_den'));pon(0x3c3a,JM('g_esc1'));pon(0x3cde,JM('g_esc2'))
     pon(0x2bf8,NOP*3);pon(0x2c0c,NOP*2)
     pon(0x1f98,W(0x46fc,0x2300,0x4ef9),L(0x8a8));pon(0x20fc,W(0x46fc,0x2300,0x4ef9),L(0x9c8))
     pon(0xbd2,W(0x11fc,0,0xe02f),RTS);pon(0x2812,NOP*3);pon(0x21ae,NOP*3)
@@ -67,19 +67,21 @@ def sonido(trab,im,base,log):
     pon(bytes(so.nivel(v)&255 for v in range(256)),'d_db')
     dirs={};den=0
     for s,n,b,p,e in sorted(q[1],key=lambda m:-len(m[2])):
+        if (s,n) in so.CRUDAS:
+            z=so.CRUDAS[(s,n)];o.extend(bytes(len(o)&1));dirs[(s,n)]=([(base+len(o),len(b)//17)],p,z);o.extend(so.cruda(b,z));continue
         g=min((x for x in fr if x[1]-x[0]>=len(b)),key=lambda x:x[1]-x[0],default=None);tr=[]
         if not g:                     # la que no cabe entera se reparte entre los huecos grandes mientras queden
             while len(b) and fr and max(x[1]-x[0] for x in fr)>=680:
                 g=max(fr,key=lambda x:x[1]-x[0]);k=min(len(b),(g[1]-g[0])//17*17);tr.append((g,b[:k]));b=b[k:];im[g[0]:g[0]+k]=tr[-1][1];tr[-1]=(g[0],k//17);g[0]+=k;den+=k
             if len(b):tr.append((base+len(o),len(b)//17));o.extend(b)
         else:im[g[0]:g[0]+len(b)]=b;tr=[(g[0],len(b)//17)];g[0]+=len(b);den+=len(b)
-        dirs[(s,n)]=(tr,p)
+        dirs[(s,n)]=(tr,p,0)
     ix=[0]*128;l=bytearray(256)
     for s in sorted({s for s,_ in dirs}):
         ix[s]=len(l)
         for n in sorted(n for z,n in dirs if z==s):
-            tr,p=dirs[(s,n)]
-            for i,(a,k) in enumerate(tr):l+=bytes((255 if i else n,so.desvio(p)&255))+W(k)+L(a)
+            tr,p,z=dirs[(s,n)]
+            for i,(a,k) in enumerate(tr):l+=bytes((255 if i else n,so.desvio(p)-z&255))+W(k)+L(a)
         l+=W(0)
     l[:256]=W(*ix);pon(l,'d_mues');log('sonido: %d muestras, %d octetos en huecos y %d al final'%(len(dirs),den,len(o)));return bytes(o),sym
 def tablas():

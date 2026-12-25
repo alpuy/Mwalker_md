@@ -24,6 +24,19 @@ El texto del final ocupa ocho pantallas; cada una se escribe cuando va a entrar 
 Cuando la cámara cruza un borde del mapa el juego recoloca las pantallas; si la imagen es la misma, `rebasa` evita
 redibujar los dos planos, que costaba cinco cuadros.
 
+## Ritmo
+
+El 68000 da para unos 128.000 ciclos por cuadro. Cuando el juego no acaba su paso a tiempo, el original volvía a dibujar la
+lista vieja; aquí la interrupción lo apunta (`v_pend`) y el dibujo se hace en cuanto el juego llega a su espera
+(`espera`, en `$3086`). La VRAM solo se escribe si la interrupción entra a tiempo (`.tarde`): fuera del retrazado es muy lenta.
+Los últimos huecos de la cola de envíos se reservan para filas, columnas y tablas de fondo.
+
+Para medir fluidez hay que contar imágenes repetidas en pantalla. `v_cuad` cuenta cuadros preparados y no sirve: un
+cuadro preparado con la lista vieja también suma.
+
+Rutinas del juego rehechas por velocidad, con el mismo resultado: `g_dib` (`$26DA`), `g_choque` (`$3B06`), `g_esc1` y `g_esc2`
+(golpes), `g_zona` (`$1B1C2`), `g_den` (`$1B4AC`), `g_objetos` y `g_listas`.
+
 ## Sprites y colores
 
 Los 1.855 cuadros se parten en sprites de Mega Drive en la conversión, con una versión por cada combinación de colores.
@@ -52,7 +65,8 @@ Los datos del programa van entre dos marcas `FEDC9801` y todo lo demás es códi
 ## Sonido
 
 El secuenciador del Z80 original está rehecho en 68000 y lee las secuencias originales. El Z80 de la consola solo reparte
-escrituras al YM2612 y mezcla tres voces en el DAC, al ritmo del temporizador A. Las muestras van en DPCM de 4 bits.
+escrituras al YM2612 y mezcla tres voces en el DAC, al ritmo del temporizador A. Las muestras van en DPCM de 4 bits,
+salvo las que más suenan (`CRUDAS` en `tools/sonido.py`), que van sin comprimir para ahorrar tiempo.
 
 ## Tablas de uso
 

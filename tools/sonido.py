@@ -69,6 +69,16 @@ def codifica(x):
             c=y[:,None]+D;err=np.abs(c-x[b+i])+np.where(np.abs(c)>127,1e6,0);k=err.argmin(1);y=c[T,k];C[:,i]=k;Y[:,i]=y;e+=(y-x[b+i])**2
         t=int(e.argmin());y0=int(y[t]);o.append(t);k=C[t];o+=bytes(int(v) for v in k[0::2]<<4|k[1::2]);ya[b:b+32]=Y[t]
     return bytes(o),x-ya
+# las que suenan a todas horas van sin comprimir y ya atenuadas a su volumen de siempre: (muestra, nota) -> escalon
+CRUDAS={(28,1):0,(29,1):4,(27,1):1,(21,1):5,(75,1):3,(30,1):0,(53,4):0,(8,1):4,(53,1):0,(53,2):0,(53,3):1,(56,1):2,(64,1):10,(3,1):2,(24,1):0}
+def cruda(b,niv):
+    """bloques comprimidos -> bloques de 34 octetos: $FFFF y 32 muestras"""
+    o=bytearray();y=0
+    for i in range(0,len(b),17):
+        o+=b'\xff\xff'
+        for v in b[i+1:i+17]:
+            for k in(v>>4,v&15):y+=int(DELTA[b[i],k]);o.append(int(round(y*10**(-1.5*niv/20)))&255)
+    return bytes(o)
 def remuestrea(x,R):
     n=int(len(x)*FS/R);
     if R>FS*1.02:

@@ -21,8 +21,9 @@ R_REF   equ $ffffa380           ; usos de cada ranura
 R_TIL   equ $ffffa9c0           ; ranura -> tile de escena*2, o siguiente libre
 R_SAT   equ $ffffb000
 R_V     equ $ffffb280
-R_COLA  equ $ffffb380           ; 50 envios de 16 octetos
-NCOLA   equ 50
+R_COLA  equ $ffffb380           ; 42 envios de 16 octetos
+NCOLA   equ 42
+R_PIS   equ $ffffb620           ; pista: en que entrada de R_CKEY puede estar un dibujo (128 octetos)
 R_TUS   equ $ffffb6a0           ; ranuras de texto ocupadas (48)
 R_DIS   equ $ffffb6d0           ; fundido entre fases: 2 mitades de (origen, destino) x2 y sus marcas
 R_HTX   equ $ffffb700           ; huella de cada grupo de 4 letras
@@ -79,16 +80,21 @@ v_t1    rs.w 1
 v_t2    rs.w 1
 v_paso  rs.b 1
 v_mom   rs.b 1                  ; que se ve: 0 juego, 1 vinetas, 2 mapa y rotulo, 3 paso de las vinetas al juego (bit 7: por montar)
-v_sattx rs.w 1                  ; cambio algun texto
+v_sattx rs.b 1                  ; cambio algun texto
+v_esp   rs.b 1                  ; el juego ha acabado su cuadro y espera
+;                 ; cambio algun texto
 v_orig  rs.l 4                  ; pantalla de ROM de la que salio cada copia
 v_haysu rs.w 2                  ; hay filas marcadas en cada plano
 v_colo  rs.w 64                 ; colores montados
 v_nue   rs.w 1                  ; tiles nuevos en el redibujado en marcha
-v_final rs.w 1                  ; primera parte del final
+v_final rs.b 1                  ; primera parte del final
+v_pend  rs.b 1                  ; el cuadro no estaba acabado: se dibuja en cuanto lo este
+;                 ; primera parte del final
 v_cdro  rs.w 1                  ; cuadro del sprite en marcha
 v_llen  rs.b 1                  ; trozos que ya no cupieron en este cuadro
 v_apur  rs.b 1                  ; la lista de sprites se lleno hace poco: >40 se alternan casi todos, >0 solo los destellos
 v_total rs.w 0
+v_clav  equ v_map                   ; clave del dibujo que busca sitio (v_map solo se usa al dibujar fondos)
 ; colores de las lineas 0 y 1 al principio; las otras dos son fijas y se cargan con la escena
 
 V       macro                   ; direccion corta de una variable
@@ -184,7 +190,21 @@ nada:   rte
 ; ------------------------------------------------------------------ interrupcion vertical
 vint:   movem.l d0-d7/a0-a6,-(sp)
         lea     VDPC,a5
-        jsr     snd_para
+        tst.w   R_V+v_ver.w
+        beq.s   .atiempo
+        move.b  4(a5),d0                ; si el dibujo del cuadro anterior ha retrasado la interrupcion ya no hay tiempo de enviar nada:
+        cmpi.b  #$e0,d0                 ; fuera del retrazado la VRAM va a paso de tortuga
+        bcs.s   .tarde
+        cmpi.b  #$e5,d0
+        bcs.s   .atiempo
+.tarde: jsr     snd_sigue
+        bsr     mandos
+        bsr     sonido
+        addq.w  #1,$ffffe128.w
+        bset    #2,$ffffe02e.w
+        movem.l (sp)+,d0-d7/a0-a6
+        rte
+.atiempo:
         ; envios preparados
         lea     R_COLA.w,a0
         move.w  R_V+v_cola.w,d0
@@ -240,6 +260,26 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
         bsr     sonido
         addq.w  #1,$ffffe128.w
         bset    #2,$ffffe02e.w
+        ; el juego aun no ha acabado su cuadro: en lugar de repetir la lista vieja, se dibuja la nueva cuando llegue (espera)
+        tst.b   R_V+v_esp.w
+        bne.s   .lis
+        tst.b   R_V+v_pend.w
+        bne.s   .lis
+        cmpi.b  #1,$ffffe037.w
+        bne.s   .lis
+        tst.w   R_V+v_ver.w
+        beq.s   .lis
+        tst.w   $ffffe02c.w
+        bmi.s   .lis
+        move.b  #1,R_V+v_pend.w
+        clr.b   R_V+v_paso.w
+        movem.l (sp)+,d0-d7/a0-a6
+        rte
+.lis:   tst.b   R_V+v_pend.w
+        beq.s   .lis2
+        clr.b   R_V+v_pend.w            ; un cuadro entero de retraso: como en la placa
+        move.b  #1,R_V+v_paso.w
+.lis2:
         ; si en el cuadro anterior el juego no paso por el volcado de sprites, los fondos se ponen al dia igual
         tst.b   R_V+v_paso.w
         beq.s   .pr
@@ -249,13 +289,33 @@ vint:   movem.l d0-d7/a0-a6,-(sp)
 .fin:   movem.l (sp)+,d0-d7/a0-a6
         jmp     $1d0a
 
+; $3086: el juego espera al siguiente cuadro
+espera: move.b  #1,R_V+v_esp.w
+.l:     tst.b   R_V+v_pend.w
+        bne.s   .ya
+        tst.w   $ffffe02c.w
+        bpl.s   .l
+        clr.b   R_V+v_esp.w
+        clr.w   $ffffe02c.w
+        rts
+.ya:    clr.b   R_V+v_pend.w            ; la interrupcion ya paso: su trabajo se hace ahora, como si acabase de llegar
+        move.b  #2,R_V+v_esp.w
+        pea     espera(pc)
+        move.w  sr,-(sp)
+        move.w  #$2700,sr
+        jmp     $1d0a
+
 ; el juego llega aqui ($1E1C) con los registros de desplazamiento y la lista de sprites del cuadro ya puestos
 e_prep: move.b  #1,R_V+v_paso.w
         bsr     fondo
         tst.w   R_V+v_ver.w
         beq.s   .n
-        bsr     textos
-        bsr     sprites
+        cmpi.b  #2,R_V+v_esp.w          ; si se va con retraso los textos esperan, pero no dos veces seguidas
+        bne.s   .t
+        btst    #0,R_V+v_cuad+1.w
+        bne.s   .s
+.t:     bsr     textos
+.s:     bsr     sprites
 .n:     bsr     colores
         move.w  #1,R_V+v_hecho.w
         jmp     $1e50
@@ -373,9 +433,13 @@ envia:  lsr.l   #1,d0
         swap    d1
         ori.l   #$40000080,d1
         move.w  R_V+v_cola.w,a5
+        cmpa.w  #R_COLA+(NCOLA-8)*16,a5
+        bcs.s   .cabe
+        btst    #22,d0                  ; los ultimos huecos son para filas, columnas y tablas (vienen de la RAM): esas no pueden ir sueltas
+        beq.s   .ya
         cmpa.w  #R_COLA+NCOLA*16,a5
         bcc.s   .ya
-        tst.w   R_V+v_inm.w
+.cabe:  tst.w   R_V+v_inm.w
         bne.s   .ya
         move.b  #2,1(a5)
         move.b  #0,3(a5)
@@ -1000,7 +1064,7 @@ que_escena:
         rts
 .f:     cmpi.w  #5,d0                   ; principio del final: el paisaje, con colores propios (escena 9)
         bne.s   .g
-        tst.w   R_V+v_final.w
+        tst.b   R_V+v_final.w
         beq.s   .g
         moveq   #9,d0
 .g:     rts
@@ -1974,7 +2038,7 @@ colores:
 
 ; ------------------------------------------------------------------ textos: 4 filas por cuadro, grupos de 4 letras -> sprites de 4x1
 textos: move.w  R_V+v_ftx.w,d7          ; fila
-        moveq   #2,d6
+        moveq   #1,d6
 .fila:  move.w  d7,d0
         lsl.w   #7,d0
         lea     R_TXT+48,a0
@@ -2004,9 +2068,9 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         moveq   #0,d7
 .nf:    dbra    d6,.fila
         move.w  d7,R_V+v_ftx.w
-        tst.w   R_V+v_sattx.w
+        tst.b   R_V+v_sattx.w
         beq.s   .q
-        clr.w   R_V+v_sattx.w
+        clr.b   R_V+v_sattx.w
         bra     sat_textos
 .q:     rts
 .cambia:
@@ -2027,7 +2091,7 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         beq.s   .gs
         clr.b   (a2)
         bsr     suelta_txt
-        move.w  #1,R_V+v_sattx.w
+        move.b  #1,R_V+v_sattx.w
         bra.s   .gs
 .lleno: cmpi.w  #4,R_V+v_btx.w
         bcc.s   .gs                     ; la proxima vuelta
@@ -2070,7 +2134,7 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
 .cp1:   move.b  d3,(a2)
         lea     R_TUS-1.w,a4
         addq.b  #1,(a4,d3.w)
-        move.w  #1,R_V+v_sattx.w
+        move.b  #1,R_V+v_sattx.w
         bra     .gs
 .solo:  move.w  d0,-2(a1)
         moveq   #0,d1
@@ -2087,7 +2151,7 @@ textos: move.w  R_V+v_ftx.w,d7          ; fila
         bra.s   .tiene
 .sin:   not.w   -2(a1)                  ; sin sitio: se vuelve a intentar
         bra     .gs
-.tiene: move.w  #1,R_V+v_sattx.w
+.tiene: move.b  #1,R_V+v_sattx.w
         movem.l d5-d7/a0-a2,-(sp)
         subq.w  #1,d1
         lsl.w   #7,d1                   ; 4 tiles
@@ -2463,11 +2527,33 @@ un_sprite:
 .vin:   bsr     tapa
         andi.w  #$7ff,d2
         bne     .sale
-.p2:    movem.l d3-d7/a0,-(sp)
+.p2:    move.w  d0,d2                   ; casi siempre esta donde dice su pista
+        lsr.w   #5,d2
+        andi.w  #127,d2
+        lea     R_PIS.w,a1
+        move.b  (a1,d2.w),d2
+        ext.w   d2
+        lea     R_CSEL.w,a1
+        lea     (a1,d2.w),a2
+        add.w   d2,d2
+        lea     R_CINF.w,a1
+        lea     (a1,d2.w),a4
+        add.w   d2,d2
+        lea     R_CKEY.w,a1
+        cmp.l   (a1,d2.w),d0
+        bne.s   .lento
+        move.b  R_V+v_cuad+1.w,(a2)
+        moveq   #0,d0
+        move.b  (a4),d0
+        lsl.w   #3,d0
+        addi.w  #TSPR,d0
+        bra.s   .p3
+.lento: movem.l d3-d7/a0,-(sp)
         bsr     en_vram                 ; d0 datos, d6 tiles -> d0 = tile o -1
         movem.l (sp)+,d3-d7/a0
         tst.w   d0
         bmi     .nov
+.p3:
         or.w    d0,d3
         ; apunta el cuadro por si el siguiente no llega a tiempo
         move.l  a3,d0
@@ -2485,6 +2571,63 @@ un_sprite:
         subq.w  #1,d7
         btst    #7,d2
         bne     .volv
+        ; entero en pantalla y con sitio: sin mirar pieza a pieza
+        cmpi.w  #128,d0
+        bcs     .rec
+        cmpi.w  #128,d6
+        bcs.s   .rec
+        add.w   d0,d5
+        cmpi.w  #128+224,d5
+        bhi.s   .rec
+        move.w  d6,d5
+        add.w   d4,d5
+        cmpi.w  #128+320,d5
+        bhi.s   .rec
+        move.w  R_V+v_nsp.w,d5
+        add.w   d7,d5
+        cmpi.w  #80,d5
+        bcc.s   .rec
+        move.w  d0,d5
+        btst    #8,d2
+        bne.s   .fh
+        move.w  R_V+v_nsp.w,d4
+.fz:    move.w  (a0)+,d0
+        add.w   d5,d0
+        move.w  d0,(a6)+
+        move.w  (a0)+,d1
+        add.w   d6,d1
+        addq.w  #1,d4
+        move.w  (a0)+,d2
+        move.b  d4,d2
+        move.w  d2,(a6)+
+        move.w  (a0)+,d2
+        add.w   d3,d2
+        move.w  d2,(a6)+
+        move.w  d1,(a6)+
+        dbra    d7,.fz
+        bra     .hecho
+.fh:    ori.w   #$800,d3
+        add.w   d4,d6
+        move.w  R_V+v_nsp.w,d4
+        moveq   #0,d0
+.fhl:   move.w  (a0)+,d2
+        add.w   d5,d2
+        move.w  d2,(a6)+
+        move.w  d6,d1
+        sub.w   (a0)+,d1
+        addq.w  #1,d4
+        move.w  (a0)+,d2
+        move.b  d2,d0
+        sub.w   d0,d1
+        move.b  d4,d2
+        move.w  d2,(a6)+
+        move.w  (a0)+,d2
+        add.w   d3,d2
+        move.w  d2,(a6)+
+        move.w  d1,(a6)+
+        dbra    d7,.fhl
+        bra     .hecho
+.rec:
         btst    #8,d2
         bne.s   .volh
         move.w  d0,d5
@@ -2596,20 +2739,18 @@ tapa:   movem.l d0/d3/d6-d7/a1,-(sp)
 ; datos d0.l de d6 tiles: los busca en la VRAM o los manda -> d0 = primer tile, o -1 si no caben
 en_vram:
         lea     R_CKEY.w,a1
-        move.w  d0,d2                   ; casi siempre esta donde dice su direccion
-        lsr.w   #3,d2
-        andi.w  #$7c,d2
-        cmp.l   (a1,d2.w),d0
-        bne.s   .bus
-        lsr.w   #2,d2
-        bra.s   .esta
-.bus:   moveq   #NENT-1,d1
+        moveq   #NENT-1,d1
 .b:     cmp.l   (a1)+,d0
         dbeq    d1,.b
         bne.s   .falta
         moveq   #NENT-1,d2
         sub.w   d1,d2                   ; entrada
-.esta:  lea     R_CSEL.w,a1
+        move.w  d0,d1
+        lsr.w   #5,d1
+        andi.w  #127,d1
+        lea     R_PIS.w,a1
+        move.b  d2,(a1,d1.w)
+        lea     R_CSEL.w,a1
         move.b  R_V+v_cuad+1.w,(a1,d2.w)
         add.w   d2,d2
         lea     R_CINF.w,a1
@@ -2637,6 +2778,7 @@ en_vram:
         moveq   #-1,d0
         rts
 .cab2:  move.w  d2,-(sp)
+        move.l  d0,R_V+v_clav.w
         bsr.s   .hueco
         move.w  (sp)+,d2
         tst.w   d0
@@ -2644,49 +2786,63 @@ en_vram:
         sub.w   d2,R_V+v_pres.w
 .nada:  rts
 .hueco:
-        ; hueco: trozos seguidos sin dueno vivo, a partir de la ultima posicion
+        ; hueco: trozos seguidos sin dueno vivo, a partir de la ultima posicion. Los trozos de cada dueno van siempre seguidos
         lea     R_CTRO.w,a1
         lea     R_CSEL.w,a2
         lea     R_CKEY.w,a4
+        lea     R_CINF.w,a5
         move.b  R_V+v_cuad+1.w,d3
         move.w  R_V+v_pista.w,d1
-        move.w  #NTRO*2,d7              ; dos vueltas como mucho
+        move.w  #NTRO,d7                ; una vuelta y el principio otra vez
+        add.w   d5,d7
 .ini:   moveq   #0,d4                   ; seguidos
-.h:     subq.w  #1,d7
-        bmi.s   .nohay
+.h:     tst.w   d7
+        ble     .nohay
         cmpi.w  #NTRO,d1
         bcs.s   .h1
         moveq   #0,d1
         moveq   #0,d4
 .h1:    moveq   #0,d2
         move.b  (a1,d1.w),d2
-        addq.w  #1,d1
-        cmpi.w  #$ff,d2
-        beq.s   .bien
+        bmi.s   .bien
         move.b  d3,d6
         sub.b   (a2,d2.w),d6
-        cmpi.b  #2,d6
-        bcs.s   .ini                    ; en uso
-        ; caduco: se da de baja
         add.w   d2,d2
+        cmpi.b  #2,d6
+        bcc.s   .cad
+        ; en uso: se salta entero
+        moveq   #0,d6
+        move.b  (a5,d2.w),d6
+        add.b   1(a5,d2.w),d6
+        add.w   d1,d7
+        sub.w   d6,d7
+        move.w  d6,d1
+        bra.s   .ini
+.cad:   ; caduco: se da de baja con todos sus trozos
+        moveq   #0,d6
+        move.b  1(a5,d2.w),d6
+        move.l  a4,-(sp)
+        moveq   #0,d0
+        move.b  (a5,d2.w),d0
+        lea     (a1,d0.w),a4
+        subq.w  #1,d6
+.cad1:  st      (a4)+
+        dbra    d6,.cad1
+        move.l  (sp)+,a4
         add.w   d2,d2
         clr.l   (a4,d2.w)
-        move.b  #-1,-1(a1,d1.w)
-.bien:  addq.w  #1,d4
+.bien:  addq.w  #1,d1
+        subq.w  #1,d7
+        addq.w  #1,d4
         cmp.w   d5,d4
         bcs.s   .h
+        move.l  R_V+v_clav.w,d0
         move.w  d1,R_V+v_pista.w
         sub.w   d5,d1                   ; primer trozo
         ; entrada libre
-        move.w  d0,d2
-        lsr.w   #3,d2
-        andi.w  #$7c,d2
-        tst.l   (a4,d2.w)
-        bne.s   .e0
-        lsr.w   #2,d2
-        bra.s   .eh
-.e0:    moveq   #0,d2
-.e:     tst.l   (a4)+
+        moveq   #0,d2
+        move.l  a4,a5
+.e:     tst.l   (a5)+
         beq.s   .eh
         addq.w  #1,d2
         cmpi.w  #NENT,d2
@@ -2695,21 +2851,17 @@ en_vram:
         move.b  d5,R_V+v_llen.w
         moveq   #-1,d0
         rts
-.eh:    ; restos de un dueno anterior con el mismo numero
-        moveq   #NTRO-1,d6
-        move.l  a1,a4
-.li:    cmp.b   (a4)+,d2
-        bne.s   .l2
-        move.b  #-1,-1(a4)
-.l2:    dbra    d6,.li
-        move.w  d2,d4
-        lsl.w   #2,d4
-        lea     R_CKEY.w,a4
-        move.l  d0,(a4,d4.w)
+.eh:    move.l  d0,-(a5)
+        move.w  d0,d4
+        lsr.w   #5,d4
+        andi.w  #127,d4
+        lea     R_PIS.w,a4
+        move.b  d2,(a4,d4.w)
         move.b  d3,(a2,d2.w)
         lea     R_CINF.w,a4
         add.w   d2,d2
         move.b  d1,(a4,d2.w)
+        move.b  d5,1(a4,d2.w)
         lsr.w   #1,d2
         lea     (a1,d1.w),a4
         move.w  d5,d6
@@ -2774,14 +2926,14 @@ g_letrero: movem.l d2-d3/a1/a4,-(sp)
         movem.l (sp)+,d2-d3/a1/a4
         rts
 ; $99D6: empieza el final del juego. $9ABC: se lo saltan con un boton
-g_final: move.w #1,R_V+v_final.w
+g_final: move.b #1,R_V+v_final.w
         bclr    #1,$ffffe088.w
         rts
-g_finsal: clr.w R_V+v_final.w
+g_finsal: clr.b R_V+v_final.w
         bclr    #1,$ffffe088.w
         rts
 ; $A142: el texto del final ocupa ocho pantallas ($AAE4) y aqui solo caben cuatro en RAM: cada una se escribe cuando va a entrar
-g_texini: clr.w R_V+v_final.w
+g_texini: clr.b R_V+v_final.w
         move.w  #4,d2
 ; $A1E4: d2 = pantalla que queda arriba -> d2 = pareja para el registro
 g_texpag: movem.l d0-d1/d3/a0-a1/a4,-(sp)
@@ -2851,20 +3003,341 @@ g_objetos: move.l d0,-(sp)
         moveq   #6,d0
 .a:     tst.b   (a6)
         bmi.s   .c
-.b:     lea     96(a6),a6
-        addq.b  #1,d0
-        cmpi.b  #70,d0
+.b:     tst.b   96(a6)
+        bmi.s   .n1
+        tst.b   192(a6)
+        bmi.s   .n2
+        tst.b   288(a6)
+        bmi.s   .n3
+        lea     384(a6),a6
+        addq.w  #4,d0
+        cmpi.w  #70,d0
         bcs.s   .a
-        move.b  d0,$ffffe12c.w
-        move.l  (sp)+,d0
-        rts
+        bra.s   .f
+.n1:    lea     96(a6),a6
+        addq.w  #1,d0
+        bra.s   .n
+.n2:    lea     192(a6),a6
+        addq.w  #2,d0
+        bra.s   .n
+.n3:    lea     288(a6),a6
+        addq.w  #3,d0
+.n:     cmpi.w  #70,d0                  ; mas alla no hay objetos
+        bcc.s   .f
 .c:     move.b  d0,$ffffe12c.w
         move.l  (sp)+,d0
         move.l  2(a6),a0
         jsr     (a0)
         move.l  d0,-(sp)
+        moveq   #0,d0
         move.b  $ffffe12c.w,d0
         bra.s   .b
+.f:     move.b  #70,$ffffe12c.w
+        move.l  (sp)+,d0
+        rts
+; $26DA: ficha de un sprite de tamano normal. El original calcula ademas de donde leer el dibujo, que aqui no hace falta
+g_dib:  move.w  6(a6),d0
+        add.w   d0,d0
+        move.w  d0,d1
+        add.w   d1,d1
+        add.w   d1,d0
+        lea     $5a974,a0
+        moveq   #0,d1
+        move.w  (a0,d0.w),d1
+        adda.l  d1,a0
+        moveq   #0,d6
+        moveq   #0,d7
+        move.b  (a0)+,d6                ; alto
+        move.b  (a0)+,d7                ; ancho
+        move.w  $e(a6),d0
+        sub.w   $ffffe114.w,d0
+        bmi     .no
+        move.w  d0,d1
+        sub.w   d6,d1
+        cmpi.w  #$e0,d1
+        bge     .no
+        move.w  $c(a6),d2
+        sub.w   $ffffe110.w,d2
+        addi.w  #$b9,d2
+        move.w  d2,d4
+        sub.w   d7,d2
+        cmpi.w  #$200,d2
+        bcc     .no
+        add.w   d7,d4
+        cmpi.w  #$b9,d4
+        bcs     .no
+        tst.w   d1
+        bpl.s   .1
+        moveq   #0,d1
+.1:     cmpi.w  #$e0,d0
+        blt.s   .2
+        move.w  #$e0,d0
+.2:     moveq   #0,d3
+        bset    #3,(a6)
+        btst    #0,(a6)
+        beq.s   .3
+        move.w  #$100,d3
+.3:     btst    #1,(a6)
+        beq.s   .4
+        neg.w   d7
+.4:     asr.w   #1,d7
+        move.b  d7,d3
+        moveq   #0,d6
+        move.b  1(a6),d6
+        lsl.w   #4,d6
+        add.w   $ffffe132.w,d6
+        movea.w d6,a0
+        move.b  d0,(a0)+
+        move.b  d1,(a0)+
+        move.w  d2,(a0)+
+        move.w  d3,(a0)+
+        addq.l  #3,a0
+        move.b  $a(a6),d0
+        lsl.w   #6,d0
+        or.b    8(a6),d0
+        move.b  d0,(a0)+
+        clr.w   (a0)+
+        move.w  6(a6),(a0)+
+        move.w  8(a6),(a0)+
+        ; $3420: a la lista de su profundidad
+        moveq   #3,d1
+        and.b   $b(a6),d1
+        beq.s   .q
+        subq.w  #2,d1
+        bmi.s   .cero
+        bne.s   .tope
+        move.w  $12(a6),d0
+        sub.w   $ffffe114.w,d0
+        cmpi.w  #$130,d0
+        blt.s   .5
+.tope:  move.w  #$120,d0
+        bra.s   .6
+.5:     addi.w  #$10,d0
+        bpl.s   .6
+.cero:  moveq   #0,d0
+        bra.s   .7
+.6:     add.w   d0,d0
+        add.w   d0,d0
+        andi.w  #$ff0,d0
+.7:     lea     $ffffdb00.w,a0
+        adda.w  d0,a0
+.8:     move.w  (a0),d1
+        movea.w d1,a1
+        andi.w  #15,d1
+        beq.s   .9
+        move.b  1(a6),(a1)
+        addq.w  #1,(a0)
+.q:     rts
+.9:     lea     16(a0),a0
+        cmpa.w  #$e000,a0
+        bcs.s   .8
+        lea     $ffffdb00.w,a0
+        bra.s   .8
+.no:    jmp     $367c
+; $1B1C2: en que zona del mapa esta el objeto. Lo normal (sigue dentro de la suya y es de las sencillas) se resuelve aqui
+g_zona: lea     $6b004,a0
+        move.w  $ffffe118.w,d0
+        cmpi.w  #$401,d0
+        beq     .orig
+        move.w  d0,d1
+        lsr.w   #8,d1
+        add.b   d1,d0
+        add.b   d1,d0
+        add.b   d1,d0
+        ext.w   d0
+        add.w   d0,d0
+        adda.w  (a0,d0.w),a0
+        moveq   #0,d6
+        movea.l d6,a3
+        move.b  $1b(a6),d6
+        lsl.w   #4,d6
+        movea.l a0,a1
+        adda.w  d6,a0
+        move.w  8(a0),d5
+        move.w  d5,d4
+        andi.w  #$1700,d4
+        bne.s   .orig
+        move.w  $20(a6),d0
+        move.w  $24(a6),d1
+        move.w  (a0),d2
+        cmp.w   d2,d0
+        bcs.s   .orig
+        add.w   4(a0),d2
+        cmp.w   d2,d0
+        bhi.s   .orig
+        move.w  2(a0),d3
+        cmp.w   d3,d1
+        bcs.s   .orig
+        add.w   6(a0),d3
+        cmp.w   d3,d1
+        bhi.s   .orig
+        move.w  d0,d2
+        move.w  d1,d3
+        andi.b  #$ec,$a(a6)
+        or.b    d5,$a(a6)
+        lsr.w   #8,d5
+        andi.w  #15,d5
+        moveq   #0,d4
+        rts
+.orig:  lea     $6b004,a0
+        jmp     $1b1c8
+; $1B4AC: esta el punto d0,d1 en la zona a0?
+g_den:  move.b  8(a0),d5
+        andi.w  #$17,d5
+        bne.s   .orig
+        move.w  (a0),d2
+        cmp.w   d2,d0
+        bcs.s   .no
+        add.w   4(a0),d2
+        cmp.w   d2,d0
+        bhi.s   .no
+        move.w  2(a0),d3
+        cmp.w   d3,d1
+        bcs.s   .no
+        add.w   6(a0),d3
+        cmp.w   d3,d1
+        bhi.s   .no
+        tst.w   d5
+        rts
+.no:    move.w  #1,ccr
+        rts
+.orig:  move.w  d0,-(sp)
+        move.w  d1,-(sp)
+        jsr     $1b300
+        jmp     $1b4b4
+; recorridos por objetos casi siempre vacios, sin bucle
+ACT     macro
+        tst.b   \1
+        bpl.s   .n\@
+        lea     \1,a4
+        bsr     \2
+.n\@:
+        endm
+g_esc1:
+        ACT     $ffffc840.w,esc1
+        ACT     $ffffc8a0.w,esc1
+        ACT     $ffffc900.w,esc1
+        ACT     $ffffc960.w,esc1
+        ACT     $ffffc9c0.w,esc1
+        ACT     $ffffca20.w,esc1
+        ACT     $ffffca80.w,esc1
+        ACT     $ffffcae0.w,esc1
+        ACT     $ffffcb40.w,esc1
+        ACT     $ffffcba0.w,esc1
+        ACT     $ffffcc00.w,esc1
+        ACT     $ffffcc60.w,esc1
+        ACT     $ffffccc0.w,esc1
+        moveq   #-1,d7
+        rts
+esc1:   tst.b   $1c(a4)
+        beq.s   .no
+        tst.w   $34(a4)
+        beq.s   .no
+        jmp     $3c5c
+.no:    rts
+g_esc2:
+        ACT     $ffffc240.w,esc2
+        ACT     $ffffc2a0.w,esc2
+        ACT     $ffffc300.w,esc2
+        ACT     $ffffc360.w,esc2
+        ACT     $ffffc3c0.w,esc2
+        ACT     $ffffc420.w,esc2
+        ACT     $ffffc480.w,esc2
+        ACT     $ffffc4e0.w,esc2
+        ACT     $ffffc540.w,esc2
+        ACT     $ffffc5a0.w,esc2
+        ACT     $ffffc600.w,esc2
+        ACT     $ffffc660.w,esc2
+        ACT     $ffffc6c0.w,esc2
+        ACT     $ffffc720.w,esc2
+        ACT     $ffffc780.w,esc2
+        ACT     $ffffc7e0.w,esc2
+        ACT     $ffffd1a0.w,esc3
+        ACT     $ffffd200.w,esc3
+        ACT     $ffffd260.w,esc3
+        ACT     $ffffd2c0.w,esc3
+        ACT     $ffffd320.w,esc3
+        ACT     $ffffd380.w,esc3
+        ACT     $ffffd3e0.w,esc3
+        ACT     $ffffd440.w,esc3
+        ACT     $ffffd4a0.w,esc3
+        ACT     $ffffd500.w,esc3
+        ACT     $ffffd560.w,esc3
+        ACT     $ffffd5c0.w,esc3
+        ACT     $ffffd620.w,esc3
+        ACT     $ffffd680.w,esc3
+        ACT     $ffffd6e0.w,esc3
+        ACT     $ffffd740.w,esc3
+        ACT     $ffffd7a0.w,esc3
+        ACT     $ffffd800.w,esc3
+        ACT     $ffffd860.w,esc3
+        ACT     $ffffd8c0.w,esc3
+        moveq   #-1,d7
+        rts
+esc2:   tst.w   $2c(a4)
+        beq.s   .no
+        jmp     $3d16
+.no:    rts
+esc3:   tst.b   $1d(a4)
+        beq.s   .no
+        jmp     $3d80
+.no:    rts
+; $3B06: golpes entre los 13 objetos de $C840 y los 16 de $C240. Los que cuentan se apuntan una vez
+g_choque:
+        lea     -36(sp),sp
+        lea     $ffffc240.w,a4
+        move.l  sp,a0
+        moveq   #15,d7
+.a:     tst.b   (a4)
+        bpl.s   .b
+        tst.b   $1c(a4)
+        beq.s   .b
+        move.w  a4,(a0)+
+.b:     lea     96(a4),a4
+        dbra    d7,.a
+        clr.w   (a0)
+        lea     $ffffc840.w,a6
+        moveq   #12,d6
+.c:     tst.b   (a6)
+        bpl.s   .d
+        tst.b   $1c(a6)
+        ble.s   .d
+        jsr     $3a86
+        move.l  sp,a0
+.e:     move.w  (a0)+,d4
+        beq.s   .d
+        movea.w d4,a4
+        move.b  $39(a4),d4
+        ext.w   d4
+        add.w   $20(a4),d4
+        sub.w   d0,d4
+        bcs.s   .e
+        move.b  $38(a4),d4
+        ext.w   d4
+        add.w   $20(a4),d4
+        sub.w   d1,d4
+        bcc.s   .e
+        move.b  $3b(a4),d4
+        ext.w   d4
+        add.w   $24(a4),d4
+        sub.w   d2,d4
+        bcs.s   .e
+        move.b  $3a(a4),d4
+        ext.w   d4
+        add.w   $24(a4),d4
+        sub.w   d3,d4
+        bcc.s   .e
+        move.w  a4,$3e(a6)
+        move.w  a6,$3e(a4)
+        bset    #4,(a6)
+        bset    #4,(a4)
+        bra.s   .e
+.d:     lea     96(a6),a6
+        dbra    d6,.c
+        lea     36(sp),sp
+        lea     $ffffc840.w,a4
+        moveq   #-1,d7
+        rts
 ; $33D0: las 80 listas de $DB00 (puntero al final y hasta 14 octetos), seguidas, al orden de sprites
 g_vuelca: lea   $ffffdb00.w,a0
         movea.w $ffffe132.w,a2
