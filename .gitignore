@@ -1,0 +1,6 @@
+build/
+*.md.bin
+moonwalker.md
+*.zip
+__pycache__/
+*.pyc
