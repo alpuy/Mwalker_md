@@ -45,9 +45,11 @@ def convierte(dirb,usos,base,log=print):
     gg=collections.defaultdict(lambda:np.zeros(14));rr=collections.defaultdict(set);gs=[collections.defaultdict(lambda:np.zeros(14)) for _ in range(10)]
     for (k,p),fs in cu.items():
         for f,v in fs.items():
-            h=hist[f]*v**.7;gs[k][p]+=h;gg[p]+=h
-            if h.sum():rr[p].add(k)
-    com=sorted(p for p in rr if len(rr[p])>1 or 9 in rr[p]);X=[(PS(p),gg[p]*(2.5 if p==1 else 1)) for p in com];w=sum(x[1].sum() for x in X)
+            h=hist[f]*v**.7;gs[k][p]+=h
+            if k<5:
+                gg[p]+=h
+                if h.sum():rr[p].add(k)
+    com=sorted(p for p in rr if len(rr[p])>1);X=[(PS(p),gg[p]*(2.5 if p==1 else 1)) for p in com];w=sum(x[1].sum() for x in X)
     
     # las letras van siempre en la linea 3
     TX=[]
@@ -59,7 +61,9 @@ def convierte(dirb,usos,base,log=print):
     LL[1][14]=(0,0,0)
     S=Datos(base);spal={};esc=[];np_=B.paleta
     for k,ep in enumerate(ESC):
-        P=B.paleta(ep);b=B.banco(ep);h=np.zeros((128,8));cod=[set(fo[(k,0)]),set(fo[(k,1)])]
+        P=B.paleta(ep);b=B.banco(ep);li=2 if k<5 else 3                 # lineas propias de la escena
+        if k>4:P[0,0]=0
+        h=np.zeros((128,8));cod=[set(fo[(k,0)]),set(fo[(k,1)])]
         for st in(RONDAS[k][1] if k<5 else ()):
             fgp,bgp=B.region(st) if not(st==0x402) else (set(),set())
             for p,(a,v) in B.paginas(st).items():
@@ -76,17 +80,18 @@ def convierte(dirb,usos,base,log=print):
         t=sum(x.sum() for p,x in gs[k].items()) or 1
         for p,wt in gs[k].items():
             if wt.sum():G.append((PS(p),wt/t*.8));Q.append(('s',p))
-        fe=[[2,3] if q[0]=='s' and q[1] in com else None for q in Q]
-        e,LN,a=colores.mejor(G,2,LL,fe,n=24,pool=pool)
+        fe=[[2,3] if q[0]=='s' and k<5 and q[1] in com else None for q in Q]
+        e,LN,a=colores.mejor(G,li,LL[li-2:],fe,n=24,pool=pool)
         # cada color de las lineas 0 y 1 sigue a una entrada de la paleta original (fundidos y ciclos de color)
         desc=[];ent=[(p*8+i,G[j][0][i],G[j][1][i],a[j]) for j,(q,p) in enumerate(Q) if q in 'tx' for i in range(8) if G[j][1][i]>0]
-        for ln in(0,1):
+        for ln in range(li):
             cand=[x for x in ent if x[3]==ln] or ent;E=np.array([x[1] for x in cand],float);ww=np.array([x[2] for x in cand])
             for i in range(15):
                 d=colores.dist(LN[ln][i][None],E)[0];j=int((d-ww/ww.max()*200).argmin())
+                if k>4 and LN[ln][i].sum()<60 and any(x[0]==0 for x in cand):j=[x[0] for x in cand].index(0)       # el fondo negro de los destellos
                 if d[j]>900:desc.append(0x8000|md(LN[ln][i]))                # solo sirve a sprites: color fijo
                 else:desc.append(cand[j][0]);LN[ln][i]=demd(md(E[j]))
-        for ln in(2,3):desc+=[0x8000|md(c) for c in LN[ln]]
+        for ln in range(li,4):desc+=[0x8000|md(c) for c in LN[ln]]
         asig=lambda C,ln:colores.dist(np.asarray(C,float),LN[ln]).argmin(1)+1
         lin={q:int(a[i]) for i,q in enumerate(Q)};er=[0,0]
         def linea(q,C,w):
@@ -141,7 +146,7 @@ def convierte(dirb,usos,base,log=print):
         if not vs:vs=visto[min(seen,key=lambda s:abs(s-f))];vs=set(sorted(vs)[:1])
         V=[];hechas=set()
         for k,p in sorted(vs):
-            if p in com:kk=p;q=gl[p]
+            if p in com and k<5:kk=p;q=gl[p]
             elif (k,p) in spal:kk=(k+1)<<8|p;q=spal[(k,p)]
             else:continue
             if kk in hechas:continue

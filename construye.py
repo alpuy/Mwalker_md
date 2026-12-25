@@ -14,7 +14,7 @@ def programa(d):
         if t[0]=='#':continue
         if t[0]=='hw':hw=[int(x,16) for x in t[1:]];continue
         a,b=int(t[1],16),int(t[2],16);im[a:b]=v[t[0]][a:b]
-    MAPA=[(0x410000,0x411000,0xffff4000),(0x840000,0x841000,0xffff5000),(0x40c000,0x40d000,0xffff3000),(0xe40000,0xe40020,0xffffbf80),(0xe42000,0xe42010,0xffffbf9c-0),(0xe43000,0xe43100,None),(0xfe0000,0xfe0100,None)]
+    MAPA=[(0x410000,0x411000,0xffff4000),(0x840000,0x841000,0xffff5000),(0x40c000,0x40d000,0xffffa0e0),(0xe40000,0xe40020,0xffffbf80),(0xe42000,0xe42010,0xffffbf9c-0),(0xe43000,0xe43100,None),(0xfe0000,0xfe0100,None)]
     for p in hw:
         a=struct.unpack('>I',im[p:p+4])[0]&0xffffff
         for lo,hi,n in MAPA:
@@ -32,10 +32,12 @@ def parchea(im,s):
     for a in(0x381e,0x383c,0x3858,0x387c,0x389a,0x1774a):pon(a,RTS)
     pon(0x20586,W(0x601e));pon(0x205f8,W(0x6020));pon(0x205ca,J('g_cero0'));pon(0x205dc,NOP)
     pon(0x2b6e,JM('g_borra'));pon(0x7aec,JM('g_llena'));pon(0x20122,JM('g_descomp'));pon(0x7b40,JM('g_rect'));pon(0x10b08,J('g_rect'),W(0x602a))
-    pon(0x7bb4,JM('g_hueco'));pon(0x203dc,JM('g_casilla'));pon(0x202fc,JM('g_copias'));pon(0x15bde,JM('g_pri2'));pon(0x15bf4,JM('g_pri1'))
+    pon(0x7bb4,JM('g_hueco'));pon(0x20232,J('g_dis0'),NOP);pon(0x203b2,JM('g_casilla'));pon(0x202fc,JM('g_copias'));pon(0x15bde,JM('g_pri2'));pon(0x15bf4,JM('g_pri1'))
     pon(0x15c06,JM('g_mez1'));pon(0x15c26,JM('g_mez2'));pon(0x15944,J('g_plana'),NOP*2);pon(0x1595a,J('g_plana'),NOP*2);pon(0x1aaec,JM('g_27'))
     pon(0xaaa2,JM('g_letrero'));pon(0x155ca,JM('g_sube0'))
     pon(0x27c6,JM('g_ficha0'));pon(0x3676,JM('g_ficha'));pon(0x1bb06,JM('g_estado'))
+    pon(0x30c0,JM('g_objetos'));pon(0x33d0,JM('g_vuelca'));pon(0x38c0,JM('g_cero'));pon(0x2c18,JM('g_listas'))
+    pon(0x22aa,W(0x6028))      # suma de control de los records: nadie la mira en un cartucho
 def tablas():
     from fondos import rgb,md
     o='t_gr:\n';f=lambda n:' dc.w '+','.join('$%x'%x for x in n)+'\n'
@@ -62,6 +64,7 @@ def main(z,sal,trab,log=print):
     open(trab+'/tablas.s','w').write(tablas())
     mot,s=asm68.ensambla(open(H+'/src/motor.s').read(),org=MOTOR,sym=sym,dirs=(H+'/src',trab),f='motor.s')
     if MOTOR+len(mot)>DATOS:raise SystemExit('el motor no cabe: %d'%len(mot))
+    if s['v_total']>0x100:raise SystemExit('variables: %d'%s['v_total'])
     s={**sym,**s};im=programa(trab);parchea(im,s)
     rom=im+mot+bytes(DATOS-MOTOR-len(mot))+dat
     tam=0x400000
