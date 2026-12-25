@@ -21,7 +21,7 @@ class Verifica:
                 for i in range(41):
                     x=(wx//8+i)&127;p=reg>>(8*(y>>5)+4*(x>>6))&15;c=int(P[p][(y&31)*64+(x&63)]);e=int(s.rom[mp+(c&0x1fff)]);q=(y&31)*128+(x&63)*2
                     n=R(0xffff6000+k*0x1000+q);v=int(m.vram[base+q+1])<<8|int(m.vram[base+q]);t=e&0x1fff
-                    esp=0 if not t else e&0x6000|((c&0x8000) if k==0 else 0)
+                    esp=0 if not t else e&0xe000|((c&0x8000) if k==0 else 0)
                     if (n&0xe000 if n&0x7ff else 0)!=esp or bool(n&0x7ff)!=bool(t):o.append((k,j,i,'tabla',hex(c),hex(n)));continue
                     if n!=v:o.append((k,j,i,'vram',hex(n),hex(v)));continue
                     if t:

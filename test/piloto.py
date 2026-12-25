@@ -1,3 +1,4 @@
+import random
 import sys;sys.path[:0]=[__import__('os').path.dirname(__import__('os').path.abspath(__file__))]
 import partida as pm
 def dirs(dx,dy,ux=10,uy=8):
@@ -9,7 +10,7 @@ def dirs(dx,dy,ux=10,uy=8):
     return k
 class Piloto:
     def __init__(s,m,sem=0):
-        s.m=m;s.t=0;s.quieto=0;s.ant=(0,0);s.esq=0;s.plan=0;s.bailes=0;s.sem=sem;s.ult=0;s.px=s.py=0;s.rumbo=1;s.veto={};s.obj=s.des=0;s.vis={}
+        s.m=m;s.t=0;s.quieto=0;s.ant=(0,0);s.esq=0;s.plan=0;s.bailes=0;s.sem=sem;s.ult=0;s.px=s.py=0;s.rumbo=1;s.veto={};s.at=s.uat=0;s.r=random.Random(sem);s.obj=s.des=0;s.vis={}
     def pos(s,a):m=s.m;return m.w(a+16),m.w(a+18)
     def teclas(s):
         m=s.m;s.t+=1;x,y=s.pos(0xc000);E=[]
@@ -39,7 +40,8 @@ class Piloto:
                     if abs(x-s.px)+abs(y-s.py)<14:s.rumbo=(s.rumbo+1)%4
                     s.px,s.py=x,y
                 return (('izq','arriba'),('izq','abajo'),('der','abajo'),('der','arriba'))[s.rumbo]
-        if s.quieto>12:s.esq=22;s.quieto=0;s.plan=(s.plan+1)%4
+        if s.quieto>12:                                                # atascado: rodea al azar, cada vez mas lejos
+            s.at=s.at+1 if s.t-s.uat<150 else 1;s.uat=s.t;s.esq=min(22+12*s.at,100);s.quieto=0;s.plan=s.r.randrange(4) if s.at>2 else (s.plan+1)%4
         if s.esq:
             s.esq-=1;k=[('arriba',),('izq',),('abajo',),('der',)][(s.plan+s.sem)%4]
         return tuple(k)

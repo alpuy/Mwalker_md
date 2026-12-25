@@ -17,31 +17,39 @@ def pixeles(N,a,h,d):
         if len(k):l[k[0]*4+3:]=0
         im[y]=l
     im[im==15]=0;return im
-def trocea(im):
+def cubre(o,cp,B=6):
+    """rejilla ocupada -> (coste, piezas) con el menor numero de tiles + cp por pieza; busqueda en haz"""
+    R,C=o.shape;haz={o.tobytes():(0,())};mej=(1e9,())
+    while haz:
+        sig={}
+        for st,(c,ps) in haz.items():
+            l=np.frombuffer(st,bool).reshape(R,C);r,q=divmod(int(l.argmax()),C)
+            for h in range(1,min(4,R-r)+1):
+                for w in range(1,5):
+                    for c0 in range(max(0,q-w+1),min(q,C-w)+1):
+                        z=l[r:r+h,c0:c0+w]
+                        if not z[-1].any() or not z[:,-1].any() or not z[:,0].any() or h*w-int(z.sum())>6:continue
+                        l2=l.copy();l2[r:r+h,c0:c0+w]=False;c2=c+h*w+cp
+                        if not l2.any():
+                            if c2<mej[0]:mej=(c2,ps+((c0,r,w,h),))
+                        else:
+                            b=l2.tobytes()
+                            if b not in sig or sig[b][0]>c2:sig[b]=(c2,ps+((c0,r,w,h),))
+        haz=dict(sorted(sig.items(),key=lambda t:t[1][0]+t[0].count(1)*(1+cp/12))[:B])
+    return mej
+def trocea(im,cp=5):
+    """cp: lo que cuesta un sprite en tiles; la consola solo admite 80 en pantalla"""
     ys,xs=np.nonzero(im)
     if not len(ys):return []
-    y0,y1,x0,x1=ys.min(),ys.max()+1,xs.min(),xs.max()+1;mej=None
-    for oy in range(0,8,2 if y1-y0>24 else 1):
-        for ox in range(0,8,2 if x1-x0>24 else 1):
-            Y=y0-oy;X=x0-ox;R=(y1-Y+7)//8;C=(x1-X+7)//8;q=np.zeros((R*8,C*8),bool);q[y0-Y:y1-Y,x0-X:x1-X]=im[y0:y1,x0:x1]!=0
-            o=q.reshape(R,8,C,8).any((1,3));t=int(o.sum())
-            if mej is None or(t+R*C*.05)<mej[0]:mej=(t+R*C*.05,Y,X,o)
-    _,Y,X,o=mej;R,C=o.shape;libre=o.copy();P=[]
-    while libre.any():
-        # la celda libre de arriba a la izquierda y el mejor rectangulo que la contiene
-        r,c=np.argwhere(libre)[0];b=None
-        for h in range(1,min(4,R-r)+1):
-            for w in range(1,5):
-                for c0 in range(max(0,c-w+1),min(c,C-w)+1):
-                    n=int(libre[r:r+h,c0:c0+w].sum());g=n-.55*(h*w-n)-1.6+(.02*n)
-                    if b is None or g>b[0]:b=(g,c0,w,h)
-        _,c0,w,h=b
-        # quita filas o columnas del borde que ya no aportan
-        while h>1 and not libre[r+h-1,c0:c0+w].any():h-=1
-        while w>1 and not libre[r:r+h,c0+w-1].any():w-=1
-        while w>1 and not libre[r:r+h,c0].any():c0+=1;w-=1
-        libre[r:r+h,c0:c0+w]=False;P.append((int(X+c0*8),int(Y+r*8),w,h))
-    return P
+    y0,y1,x0,x1=ys.min(),ys.max()+1,xs.min(),xs.max()+1;c=[];b=None
+    for oy in range(8):
+        for ox in range(8):
+            Y=y0-oy;X=x0-ox;R=(y1-Y+7)//8;K=(x1-X+7)//8;q=np.zeros((R*8,K*8),bool);q[y0-Y:y1-Y,x0-X:x1-X]=im[y0:y1,x0:x1]!=0;o=q.reshape(R,8,K,8).any((1,3));c.append((o.sum()+R*K*.05,Y,X,o))
+    c.sort(key=lambda t:t[0])
+    for _,Y,X,o in c[:5]:
+        m=cubre(o,cp)
+        if b is None or m[0]<b[0]:b=(m[0],[(int(X+a*8),int(Y+r*8),w,h) for a,r,w,h in m[1]])
+    return b[1]
 def tiles(im,P):
     """nibbles de las piezas en orden de Mega Drive: (n,8,8)"""
     H,W=im.shape;q=np.zeros((H+80,W+80),'u1');q[40:40+H,40:40+W]=im;o=[]

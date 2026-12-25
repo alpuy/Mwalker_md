@@ -100,7 +100,7 @@ def main(z,sal,trab,log=print):
     import extrae,convierte,asm68
     t0=time.time()
     if not os.path.exists(trab+'/cruda.bin'):extrae.main(z,trab);log('ROM leida y descifrada')
-    h=hashlib.md5(b''.join(open(f,'rb').read() for f in(H+'/tools/convierte.py',H+'/tools/fondos.py',H+'/tools/cuadros.py',H+'/tools/colores.py',H+'/datos/usos.txt'))).hexdigest()+hex(DATOS);c=trab+'/graficos.pkl'
+    h=hashlib.md5(b''.join(open(f,'rb').read() for f in(H+'/tools/convierte.py',H+'/tools/fondos.py',H+'/tools/cuadros.py',H+'/tools/colores.py',H+'/datos/usos.txt',H+'/datos/pesos.txt',H+'/datos/paredes.txt'))).hexdigest()+hex(DATOS);c=trab+'/graficos.pkl'
     q=pickle.load(open(c,'rb')) if os.path.exists(c) else [None]
     if q[0]!=h:
         S=convierte.convierte(trab,H+'/datos/usos.txt',DATOS,log);q=[h,bytes(S.b),S.sym];pickle.dump(q,open(c,'wb'))

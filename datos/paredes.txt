@@ -1,0 +1,3 @@
+# escenas 0 y 4: paletas y codigos sueltos del fondo que tapan a las puertas y a quien sale por ellas
+paletas 81 82 83 84 85 86 89 100 101 102
+codigos 3a5 3a6 3a7 3af 3b0 3b2 3b3 3b4 3c4 3c5 3c6 3c7 3c8 3c9 3ca 3cb 3ce 3cf 3d0 3d1 3d2 3d3 3d4 3d5 3d8 3d9 3da 3db 3dc 4c0 4c1 512 516 51a b81 b84 b87 b88 b89 b8a b8b b8d b8e b8f b90 b91 b92 b93 b94 b95 b96 b98 b99 b9a b9c b9d b9e b9f ba0 ba1 ba4 ba5 ba6 bac bb0 bb1 bb2 bb3 bb9 bba bbb bbc bc2 bc3 bc4 c00 c01 c02 c03 c04 c05 c06 c07 c08 c09 c0a c0b c0c c0d c0e c0f cc0 cc5 cc6 cc9 cce cd0 cd1 cd2 cd3 cd5 cd6 cd7 cd8 cd9 cda cdb cdc cdd cde cdf ce0 ce7 ce8 ce9 cea ceb cec d00 d01 d03 d04 d05 d06 d07 d08 d09 d0a d0b d0c d0d d0e d0f d10 d11 d12 d13 d14 d15 dcc dd5 dd6 dd7 1400 141c 1424 15f6 18c0 18f7

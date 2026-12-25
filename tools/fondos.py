@@ -74,7 +74,7 @@ def listas(B):
     return o
 def rgb5(v):return(v<<1&0x1e|v>>12&1,v>>3&0x1e|v>>13&1,v>>7&0x1e|v>>14&1)
 def rgb(v):return np.array(rgb5(int(v)))*255/31
-MDN=np.array([0,52,87,116,144,172,206,255])                                   # salida real del VDP
+MDN=np.array([0,44,80,113,145,177,212,255])                                   # entre la salida real del VDP (0 52 87 116 144 172 206 255) y la lineal de casi todos los emuladores
 def md(c):
     """color (r,g,b 0-255) -> palabra de CRAM mas parecida"""
     q=[int(np.abs(MDN-x).argmin()) for x in c];return q[2]<<9|q[1]<<5|q[0]<<1

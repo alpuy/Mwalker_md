@@ -6,7 +6,7 @@ import cuadros,colores
 from fondos import *
 ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62,0x04]
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*v)
-MAXSPR=2155000                                 # octetos para los dibujos de los sprites
+MAXSPR=2146000                                 # octetos para los dibujos de los sprites
 PVDP=[(0,1,2)]*9+[(1,)]*2+[(3,)]*3        # paletas de cada cuadro del VDP
 def lee_usos(f):
     fo=collections.defaultdict(set);so=set();cu=collections.defaultdict(dict)
@@ -19,6 +19,16 @@ def lee_usos(f):
         elif t[0]=='sombra':so=set(ran(t[3:]))
         elif t[0]=='cuadros':cu[(int(t[1]),int(t[2]))]={int(a):int(b) for a,b in(x.split(':') for x in t[3:])}
     return fo,so,cu
+def lee_pesos(d):
+    """lo medido en pantalla: (escena, t|s, paleta) -> peso de cada color, con lo pequeno y lo breve algo realzados"""
+    o={}
+    for l in open(d+'/pesos.txt'):
+        t=l.split()
+        if t[0]=='#':continue
+        v=np.array(t[5:],float)
+        if t[2]=='s':v=v[1:15]
+        if v.sum():o[(int(t[0]),int(t[1]),t[2],int(t[3]))]=v/v.sum()*v.sum()**.75*(float(t[4])/100)**.5
+    pa=[l.split()[1:] for l in open(d+'/paredes.txt') if l[0]!='#'];return o,{int(x) for x in pa[0]},{int(x,16) for x in pa[1]}
 def tile4(px):
     """(n,8,8) de 0-15 -> octetos"""
     p=np.asarray(px,'u1');return (p[:,:,0::2]<<4|p[:,:,1::2]).astype('u1').reshape(len(p),32)
@@ -39,7 +49,7 @@ class Datos:
         if n:s.sym[n]=a
         return a
 def convierte(dirb,usos,base,log=print):
-    B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);lis=listas(B);pool=Pool()
+    B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);PE,PAR,PARC=lee_pesos(os.path.dirname(usos));lis=listas(B);pool=Pool()
     F,D=cuadros.todos(r,open(dirb+'/sprites.bin','rb').read());nF=len(F)
     PS=lambda p:np.array([rgb(B.W(0x593a4+p*28+i*2)) for i in range(14)])
     hist=[np.bincount(D[k][1].ravel(),minlength=16)[1:15].astype(float) for k in F]
@@ -51,19 +61,46 @@ def convierte(dirb,usos,base,log=print):
             if k<5:
                 gg[p]+=h
                 if h.sum():rr[p].add(k)
-    com=sorted(p for p in rr if len(rr[p])>1);X=[(PS(p),gg[p]*{1:2.5,39:3,45:1.5,142:.5}.get(p,1)) for p in com];w=sum(x[1].sum() for x in X)
-    
-    # las letras van siempre en la linea 3
-    TX=[]
-    for k,ep in enumerate(ESC[:7]):
-        P=B.paleta(ep)
-        for c in(0,1,3,4,5):TX.append((np.array([rgb(x) for x in P[c]]),np.array([0]+[1.]*7)*.0007))
-    GG=[(a,b/w) for a,b in X]+TX;e,LL,_=colores.mejor(GG,2,[],[None]*len(X)+[[1]]*len(TX),n=128,pool=pool);log('lineas comunes, error %.1f, %d paletas'%(e**.5,len(com)))
-    # el blanco y el negro hacen falta para textos y sombras: el negro es siempre el color 15 de la linea 3
-    LL[1][14]=(0,0,0)
-    GL={}
+    com=sorted(p for p in rr if len(rr[p])>1)
+    # paletas del VDP de la placa (cautivos, anillos, HELP): van con las comunes
+    vd=[np.array([demd(B.W(0x6bd34+p*32+i*2)&0xeee) for i in range(1,16)],float) for p in range(4)]
+    X=[];Wt=[];gr=[];per=[];quien=[]
+    suma=lambda k,m,qs:sum(v.sum() for (z,y,q,p),v in PE.items() if z==k and y==m and q in qs) or 1
+    pes=[[suma(k,m,'s') for m in range(4)] for k in range(5)];vie=[sum(v.sum() for v in gs[k].values()) or 1 for k in range(5)];IMP=(1,.03,.03,.02)                          # el juego manda en que casilla usa cada color; los demas momentos solo ponen sus colores
+    def mete(C,w,lin,q):
+        for x,y in zip(C,w):X.append(x);Wt.append(y);gr.append(len(per))
+        per.append(lin);quien.append(q)
     for p in com:
-        c=PS(p);wt=gg[p];ln=int(np.argmin([(colores.dist(c,l).min(1)*wt).sum() for l in LL]));GL[p]=(ln+2,tuple(int(x) for x in colores.dist(c,LL[ln]).argmin(1)+1))
+        w=np.zeros((14,20))
+        for k in range(5):
+            for m in range(4):
+                if (k,m,'s',p) in PE:w[:,k*4+m]=PE[(k,m,'s',p)]/pes[k][m]*IMP[m]
+            if not w[:,k*4:k*4+4].any() and p in gs[k]:w[:,k*4]=gs[k][p]/vie[k]*.15
+        mete(PS(p),w,[0,1],p)
+    WC=np.array(Wt);gc=np.array(gr)
+    for p in range(4):
+        w=np.zeros((15,20));w[:,::4]=.0012;mete(vd[p],w,[0,1],0xf8+p)
+    for k,ep in enumerate(ESC[:5]):                                    # las letras van siempre en la linea 3
+        P=B.paleta(ep)
+        for c in(0,1,3,4,5):
+            w=np.zeros((7,20));w[:,k*4:k*4+4]=np.array(IMP)*.0015;mete([rgb(x) for x in P[c][1:]],w,[1],(k,c))
+    # el reparto de casillas sale de lo que se ve en cada ronda; luego cada momento ajusta los colores de las suyas
+    NEG=np.full((5,2,15,3),np.nan);NEG[:,1,14]=0                       # el blanco y el negro hacen falta para textos y sombras
+    X=np.array(X,float);WT=np.array(Wt).reshape(len(X),5,4)/np.array(IMP);W5=(WT*np.array([1,.12,.12,.04])).sum(2);gr=np.array(gr)
+    e,C5,ln_,sl_=min(pool.map(colores.conjuntas,[(X,W5,gr,per,2,s,NEG) for s in range(64)],1),key=lambda x:x[0]);log('lineas comunes, error %.1f, %d paletas'%((e/5)**.5,len(com)))
+    CL=np.repeat(C5[:,None],4,1);ocu=np.zeros((5,4,2,15),bool);ocu[:,:,1,14]=True      # casillas que hacen falta en cada momento
+    casa=ln_[gr]*15+sl_
+    for k in range(5):
+        for m in range(4):
+            for z in set(casa[WT[:,k,m]>0].tolist())-{29}:
+                q=(casa==z)&(WT[:,k,m]>0);ocu[k,m,z//15,z%15]=True
+                if m:CL[k,m,z//15,z%15]=demd(md((X[q]*WT[q,k,m][:,None]).sum(0)/WT[q,k,m].sum()))
+    LLK=[CL[k,0] for k in range(5)];LL=[np.array([demd(md(c)) for c in CL[:,0,l].mean(0)]) for l in(0,1)];LL[1][14]=0;LLK+=[LL]*5
+    GL={};TXL={}
+    for i,q in enumerate(quien):
+        z=tuple(int(x)+1 for x in sl_[gr==i])
+        if type(q) is tuple:TXL[q]=(0,)+z
+        else:GL[q]=(int(ln_[i])+2,z)
     S=Datos(base);spal={};LNS=[];LI=[];esc=[];MP=[];np_=B.paleta
     for k,ep in enumerate(ESC):
         P=B.paleta(ep);b=B.banco(ep);li=2 if k<5 else 3                 # lineas propias de la escena
@@ -87,42 +124,82 @@ def convierte(dirb,usos,base,log=print):
                     if w_ and w_!=f:h[w_>>6&127]+=2*m*np.bincount(B.tp[b[w_>>10&7]*1024+(w_&0x3ff)].ravel(),minlength=8)
         px=lambda c:B.tp[b[c>>10&7]*1024+(c&0x3ff)]
         for q in(0,1):
+            if k<5:break
             for c in cod[q]:h[c>>6&127]+=.25*np.bincount(px(c).ravel(),minlength=8)*(np.arange(8)>0 if q==0 else 1)
-        G=[];Q=[];hs=h.sum()
-        for p in range(128):
-            if h[p].sum():G.append((np.array([rgb(x) for x in P[p]]),h[p]/hs));Q.append(('t',p))
-        t=sum(x.sum() for p,x in gs[k].items()) or 1
-        for p,wt in gs[k].items():
-            if wt.sum():G.append((PS(p),wt/t*(3 if k==9 else .8)));Q.append(('s',p))
-        fe=[[2,3] if q[0]=='s' and k<5 and q[1] in com else None for q in Q]
-        e,LN,a=colores.mejor(G,li,LL[li-2:],fe,n=24,pool=pool)
-        # el orden de los colores se elige para que la paleta de sprites con mas datos valga con los dibujos comunes
-        fijo={}
-        for ln in range(li if k>4 else 0):
-            cand=[(sum(len(D[F[f]][1]) for f in cu.get((k,p),()) if any((z,p) in cu and f in cu[(z,p)] for z in range(5))),p) for p in gs[k] if p in com and gs[k][p].sum() and a[Q.index(('s',p))]==ln]
-            if not cand or max(cand)[0]<100:continue
-            p=max(cand)[1];g=GL[p][1];C=PS(p);wt=gs[k][p];uso=np.zeros(15);ne=LN[ln].copy();sale=np.zeros((15,3));puesto=set()
-            for j in range(len(Q)):
-                if a[j]==ln:uso+=np.bincount(colores.dist(G[j][0],LN[ln]).argmin(1),weights=G[j][1],minlength=15)
-            qa=colores.dist(C,LN[ln]).argmin(1);dado=set()
-            for x in sorted(set(g)):
-                i=max((i for i in range(14) if g[i]==x),key=lambda i:wt[i]);sale[x-1]=ne[qa[i]];puesto.add(x-1);dado.add(int(qa[i]))
-            resto=sorted((i for i in range(15) if i not in dado),key=lambda i:-uso[i])
-            for x,i in zip([x for x in range(15) if x not in puesto],resto):sale[x]=ne[i]
-            LN[ln]=sale;fijo[p]=g
-        # cada color de las lineas 0 y 1 sigue a una entrada de la paleta original (fundidos y ciclos de color)
-        desc=[];ent=[(p*8+i,G[j][0][i],G[j][1][i],a[j]) for j,(q,p) in enumerate(Q) if q in 'tx' and not(k==5 and 64<=p<68) for i in range(8) if G[j][1][i]>0]
-        for ln in range(li):
-            cand=[x for x in ent if x[3]==ln] or ent;E=np.array([x[1] for x in cand],float);ww=np.array([x[2] for x in cand])
-            for i in range(15):
-                d=colores.dist(LN[ln][i][None],E)[0];j=int((d-ww/ww.max()*200).argmin())
-                if k>4 and LN[ln][i].sum()<60 and any(x[0]==0 for x in cand):j=[x[0] for x in cand].index(0)       # el fondo negro de los destellos
-                if d[j]>900:desc.append(0x8000|md(LN[ln][i]))                # solo sirve a sprites: color fijo
-                else:desc.append(cand[j][0]);LN[ln][i]=demd(md(E[j]))
-        LNS.append([np.array(x) for x in LN]);LI.append(li)
-        for ln in range(li,4):desc+=[0x8000|md(c) for c in LN[ln]]
+        if k<5:
+            hs=h.sum();h=h/hs*.05;X=[];Wt=[];gr=[];per=[];Q=[];IM=(1,.1,.1,.05);su=[suma(k,m,'ts') for m in range(4)]
+            for p in range(128):
+                hay=any(c>>6&127==p for c in cod[0]|cod[1]);w=np.zeros((8,4))
+                for m in range(4):
+                    if (k,m,'t',p) in PE:w[:,m]=PE[(k,m,'t',p)]/su[m]*IM[m]
+                if not hay:continue
+                m=int(w.sum(0).argmax()) if w[:,1:].sum() and not w[:,0].sum() else 0;w[:,m]+=h[p]+1e-7
+                for x,y in zip(P[p],w):X.append(rgb(x));Wt.append(y);gr.append(len(Q))
+                per.append([0,1] if w[:,0].sum()>1e-5 or not w[:,1:].sum() else [0,1,2,3]);Q.append(('t',p))      # en juego, solo en las lineas que siguen los fundidos
+            t=sum(x.sum() for x in gs[k].values()) or 1
+            for p,wt in gs[k].items():
+                if p in com or not wt.sum():continue
+                w=np.zeros((14,4))
+                for m in range(4):
+                    if (k,m,'s',p) in PE:w[:,m]=PE[(k,m,'s',p)]/su[m]*IM[m]*1.5
+                if not w.any():w[:,0]=wt/t*.08
+                for x,y in zip(PS(p),w):X.append(x);Wt.append(y);gr.append(len(Q))
+                per.append([0,1,2,3]);Q.append(('s',p))
+            F_=np.full((4,4,15,3),np.nan)
+            for m in range(4):
+                z=ocu[k,m] if m else np.ones((2,15),bool);F_[m,2:][z]=CL[k,m][z]
+            X=np.array(X,float);Wt=np.array(Wt);gr=np.array(gr)
+            e,CF,ln_,sl_=min(pool.map(colores.conjuntas,[(X,Wt,gr,per,4,s_,F_) for s_ in range(32)],1),key=lambda x:x[0]);LN=CF[0];desc=[]
+            for m in range(4):
+                for ln in range(4):
+                    for i in range(15):
+                        cl=CF[m,ln,i];co=0x8000|md(cl)
+                        if m or ln<2:                              # en el juego cada color sigue a una entrada de la paleta original (fundidos y ciclos)
+                            z=np.flatnonzero((ln_[gr]==ln)&(sl_==i)&(Wt[:,m]>1e-6));z=[x for x in z if Q[gr[x]][0]=='t']
+                            if z:
+                                d=colores.dist(cl[None],X[z])[0];ww=Wt[z,m];y=int((d-ww/ww.max()*1500).argmin());x=z[y]
+                                if d[y]<900:co=Q[gr[x]][1]*8+int((gr[:x]==gr[x]).sum());CF[m,ln,i]=demd(md(X[x]))
+                        desc.append(co)
+            lin={q:int(ln_[i]) for i,q in enumerate(Q)};casi={q:sl_[gr==i]+1 for i,q in enumerate(Q)};LI.append(2);fijo={}
+            eb=sum((Wt[n]*(((X[n]-CF[:,ln_[gr[n]],sl_[n]])*colores.P3)**2).sum(1)).sum() for n in range(len(X)) if Q[gr[n]][0]=='t')
+        else:
+            G=[];Q=[];hs=h.sum()
+            for p in range(128):
+                if h[p].sum():G.append((np.array([rgb(x) for x in P[p]]),h[p]/hs));Q.append(('t',p))
+            t=sum(x.sum() for p,x in gs[k].items()) or 1
+            for p,wt in gs[k].items():
+                if wt.sum():G.append((PS(p),wt/t*(3 if k==9 else .8)));Q.append(('s',p))
+            fe=[[2,3] if q[0]=='s' and k<5 and q[1] in com else None for q in Q]
+            e,LN,a=colores.mejor(G,li,LL[li-2:],fe,n=24,pool=pool)
+            # el orden de los colores se elige para que la paleta de sprites con mas datos valga con los dibujos comunes
+            fijo={}
+            for ln in range(li if k>4 else 0):
+                cand=[(sum(len(D[F[f]][1]) for f in cu.get((k,p),()) if any((z,p) in cu and f in cu[(z,p)] for z in range(5))),p) for p in gs[k] if p in com and gs[k][p].sum() and a[Q.index(('s',p))]==ln]
+                if not cand or max(cand)[0]<100:continue
+                p=max(cand)[1];g=GL[p][1];C=PS(p);wt=gs[k][p];uso=np.zeros(15);ne=LN[ln].copy();sale=np.zeros((15,3));puesto=set()
+                for j in range(len(Q)):
+                    if a[j]==ln:uso+=np.bincount(colores.dist(G[j][0],LN[ln]).argmin(1),weights=G[j][1],minlength=15)
+                qa=colores.dist(C,LN[ln]).argmin(1);dado=set()
+                for x in sorted(set(g)):
+                    i=max((i for i in range(14) if g[i]==x),key=lambda i:wt[i]);sale[x-1]=ne[qa[i]];puesto.add(x-1);dado.add(int(qa[i]))
+                resto=sorted((i for i in range(15) if i not in dado),key=lambda i:-uso[i])
+                for x,i in zip([x for x in range(15) if x not in puesto],resto):sale[x]=ne[i]
+                LN[ln]=sale;fijo[p]=g
+            # cada color de las lineas 0 y 1 sigue a una entrada de la paleta original (fundidos y ciclos de color)
+            desc=[];ent=[(p*8+i,G[j][0][i],G[j][1][i],a[j]) for j,(q,p) in enumerate(Q) if q in 'tx' and not(k==5 and 64<=p<68) for i in range(8) if G[j][1][i]>0]
+            for ln in range(li):
+                cand=[x for x in ent if x[3]==ln] or ent;E=np.array([x[1] for x in cand],float);ww=np.array([x[2] for x in cand])
+                for i in range(15):
+                    d=colores.dist(LN[ln][i][None],E)[0];j=int((d-ww/ww.max()*200).argmin())
+                    if k>4 and LN[ln][i].sum()<60 and any(x[0]==0 for x in cand):j=[x[0] for x in cand].index(0)       # el fondo negro de los destellos
+                    if d[j]>900:desc.append(0x8000|md(LN[ln][i]))                # solo sirve a sprites: color fijo
+                    else:desc.append(cand[j][0]);LN[ln][i]=demd(md(E[j]))
+            LI.append(li)
+            for ln in range(li,4):desc+=[0x8000|md(c) for c in LN[ln]]
+            desc=desc*4
+        LNS.append([np.array(x) for x in LN])
         asig=lambda C,ln:colores.dist(np.asarray(C,float),LN[ln]).argmin(1)+1
-        lin={q:int(a[i]) for i,q in enumerate(Q)};er=[0,0]
+        if k>4:lin={q:int(a[i]) for i,q in enumerate(Q)}
         def linea(q,C,w):
             if q in lin:return lin[q]
             return int(np.argmin([(colores.dist(C,l).min(1)*w).sum() for l in LN]))
@@ -130,21 +207,24 @@ def convierte(dirb,usos,base,log=print):
         for q in(0,1):
             M=np.zeros(8192,'u2');cs=sorted(cod[q])
             for c in cs:
-                p=c>>6&127;C=np.array([rgb(x) for x in P[p]]);ln=linea(('t',p),C,np.ones(8));lut=asig(C,ln)
-                if q==0:lut[0]=0
+                p=c>>6&127;C=np.array([rgb(x) for x in P[p]]);ln=linea(('t',p),C,np.ones(8));lut=casi[('t',p)].copy() if k<5 and ('t',p) in casi else asig(C,ln)
+                par=q==1 and k in(0,4) and (p in PAR or c in PARC)
+                if q==0 or par and C[0].sum()<60:lut[0]=0
                 d=tile4(lut[px(c)][None])[0].tobytes()
                 if d not in ti:ti[d]=len(T);T.append(d)
-                M[c]=ti[d]|(ln<<13 if ti[d] else 0)
+                M[c]=ti[d]|(ln<<13|par<<15 if ti[d] else 0)
             maps.append(S.pon(M.astype('>u2').tobytes()) if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
         for p in gs[k]:
-            if gs[k][p].sum():spal[(k,p)]=(lin[('s',p)],tuple(fijo[p])) if p in fijo else (lin[('s',p)],tuple(int(x) for x in asig(PS(p),lin[('s',p)])))
+            if k<5 and gs[k][p].sum() and ('s',p) in casi:spal[(k,p)]=(lin[('s',p)],tuple(int(x) for x in casi[('s',p)]))
+            elif k<5:pass
+            elif gs[k][p].sum():spal[(k,p)]=(lin[('s',p)],tuple(fijo[p])) if p in fijo else (lin[('s',p)],tuple(int(x) for x in asig(PS(p),lin[('s',p)])))
         tx=bytearray();tl=[]
         for c in range(8):
-            C=np.array([rgb(x) for x in P[c]]);ln=3;l=asig(C,ln);l[0]=0;l=[*l,*l];tl.append(ln<<13)
+            C=np.array([rgb(x) for x in P[c]]);ln=3;l=asig(C,ln) if (k,c) not in TXL else np.array(TXL[(k,c)]);l[0]=0;l=[*l,*l];tl.append(ln<<13)
             tx+=bytes(int(l[i>>4])<<4|int(l[i&15]) for i in range(256))
-        at=S.pon(b''.join(T),dma=False,al=32);cr=S.pon(W(*[x if x&0x8000 else x*2 for x in desc]))
+        at=S.pon(b''.join(T),dma=False,al=32);cr=S.pon(W(*[x if x&0x8000 else x*2 for x in desc]))      # cuatro juegos de 60: juego, vinetas, mapa, paso
         esc.append([at,maps,cr,S.pon(tx),S.pon(W(*tl)),len(T)])
-        eb=sum((colores.dist(G[i][0],LN[a[i]]).min(1)*G[i][1]).sum() for i in range(len(G)) if Q[i][0]=='t')
+        if k>4:eb=sum((colores.dist(G[i][0],LN[a[i]]).min(1)*G[i][1]).sum() for i in range(len(G)) if Q[i][0]=='t')
         log('escena %d: %d tiles, error de fondo %.1f'%(k,len(T),eb**.5))
     # tablas de las pantallas fijas: casi vacias, se solapan donde no se molestan (la casilla 0 es siempre 0)
     N=8192;v=np.zeros(N*len(MP)+N,'u2');fijo_=np.zeros(len(v),bool);sit=[0]*len(MP);tope=0
@@ -169,8 +249,9 @@ def convierte(dirb,usos,base,log=print):
             if x not in bl:bl[x]=len(bl);bd+=x
             ix.append(bl[x])
         pg.append((a,W(*ix)))
-    S.pon(bd,'d_bloques');S.pon(pg[0][1],'pag_cero');S.pon(pg[1][1],'pag_4c0');S.pon(b''.join(L(a,S.pon(x)) for a,x in pg[2:] if a<0x1000000)+L(0,0),'d_paginas')
-    S.pon(b''.join(L(lis[a-0x1000000][1],S.sym['pag_4c0' if lis[a-0x1000000][2] else 'pag_cero'],lis[a-0x1000000][3],S.pon(x)) for a,x in pg if a>=0x1000000)+L(0),'d_listas');log('%d pantallas, %d bloques'%(len(pg),len(bl)))
+    def pag(cl,x):return S.pon(W(cl)+x)+2                              # delante, su clase: 0 vacia, 1 primera vineta, 2 otra vineta, 3 mapa
+    S.pon(bd,'d_bloques');S.sym['pag_cero']=pag(0,pg[0][1]);S.sym['pag_4c0']=pag(0,pg[1][1]);S.pon(b''.join(L(a,pag(3,x)) for a,x in pg[2:] if a<0x1000000)+L(0,0),'d_paginas')
+    S.pon(b''.join(L(lis[a-0x1000000][1],S.sym['pag_4c0' if lis[a-0x1000000][2] else 'pag_cero'],lis[a-0x1000000][3],pag(2 if a>0x1000000 else 1,x)) for a,x in pg if a>=0x1000000)+L(0),'d_listas');log('%d pantallas, %d bloques'%(len(pg),len(bl)))
     # --- sprites
     visto=collections.defaultdict(set)
     for (k,p),fs in cu.items():
@@ -189,17 +270,19 @@ def convierte(dirb,usos,base,log=print):
             n=cu.get((k,p),{}).get(f,1)
             if kk not in hechas:
                 lut=np.zeros(16,'u1');lut[1:15]=q[1];hechas[kk]=c=(key,z,q[0],lut.tobytes());V.append((kk,c))
-            c=hechas[kk];OBJ.setdefault(c,{});OBJ[c][p]=OBJ[c].get(p,0)+n
-        if not V:c=(key,-1,GL[com[0]][0],bytes((0,)+GL[com[0]][1]+(0,)));OBJ.setdefault(c,{com[0]:1});V.append((com[0],c))
+            c=hechas[kk];OBJ.setdefault(c,{});OBJ[c][(k,p)]=OBJ[c].get((k,p),0)+n
+        if not V:c=(key,-1,GL[com[0]][0],bytes((0,)+GL[com[0]][1]+(0,)));OBJ.setdefault(c,{(0,com[0]):1});V.append((com[0],c))
         VV.append(V)
     # si no cabe todo, los dibujos con dos versiones de color casi iguales se quedan con una
     porq=collections.defaultdict(list);alias={};ah=0;pe=0.
     for c in OBJ:porq[c[0]].append(c)
-    def ve(c):l=LNS[c[1]] if c[1]>=0 else np.concatenate([np.zeros((30,3)),LL[0],LL[1]]).reshape(4,15,3);return l[c[2]][np.frombuffer(c[3],'u1')[1:15].astype(int)-1]
+    def ve(c,k):l=LNS[c[1]] if c[1]>=0 else np.concatenate([np.zeros((30,3)),LLK[k][0],LLK[k][1]]).reshape(4,15,3);return l[c[2]][np.frombuffer(c[3],'u1')[1:15].astype(int)-1]
     def coste(c,d):
         if d[1]>=0 and d[1]!=c[1] or d[1]<0 and d[2]==2 and c[1]>4:return None      # en las pantallas sueltas la linea 2 es propia
-        h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];x=ve(d);y=ve(c)
-        return sum(n**.5*((((PS(p)-x)*colores.P3)**2).sum(1)*h).sum()-n**.5*((((PS(p)-y)*colores.P3)**2).sum(1)*h).sum() for p,n in OBJ[c].items())
+        h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];e=0
+        for (k,p),n in OBJ[c].items():
+            C=PS(p);e+=n**.5*(((((C-ve(d,k))*colores.P3)**2).sum(1)-(((C-ve(c,k))*colores.P3)**2).sum(1))*h).sum()
+        return e
     tot=lambda:sum(len(D[c[0]][1])*32 for c in {(c[0],c[3]) for c in OBJ if c not in alias} for c in [c])
     cand=[]
     for q,cs in porq.items():
@@ -216,12 +299,12 @@ def convierte(dirb,usos,base,log=print):
         if not viv[(c[0],c[3])]:ah+=len(D[c[0]][1])*32
     log('sprites: %d octetos, sobran %d; %d versiones compartidas, la peor con error %.0f'%(T0,quita,len(alias),pe))
     if os.environ.get('MWINF'):
-        R=collections.defaultdict(lambda:[0,0,0,0,0]);
+        R=collections.defaultdict(lambda:[0,0,0,0,0])
         for c,us in OBJ.items():
-            h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];d=alias.get(c,c);A,B_=ve(c),ve(d)
-            for p,n in us.items():
-                C=PS(p);x=R[p];x[0]+=n*h.sum();x[1]+=n*((((C-A)*colores.P3)**2).sum(1)*h).sum();x[2]+=n*((((C-B_)*colores.P3)**2).sum(1)*h).sum();x[3]+=c!=d;x[4]+=1
-        for p,x in sorted(R.items(),key=lambda q:-q[1][2]):log('pal %d pix %.2g error %.0f -> %.0f compartidas %d/%d linea %s'%(p,x[0],(x[1]/max(1,x[0]))**.5,(x[2]/max(1,x[0]))**.5,x[3],x[4],GL.get(p,('-',))[0]))
+            h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];d=alias.get(c,c)
+            for (k,p),n in us.items():
+                C=PS(p);x=R[(k,p)];x[0]+=n*h.sum();x[1]+=n*((((C-ve(c,k))*colores.P3)**2).sum(1)*h).sum();x[2]+=n*((((C-ve(d,k))*colores.P3)**2).sum(1)*h).sum();x[3]+=c!=d;x[4]+=1
+        for p,x in sorted(R.items(),key=lambda q:-q[1][2]):log('escena %d pal %d pix %.2g error %.0f -> %.0f compartidas %d/%d linea %s'%(*p,x[0],(x[1]/max(1,x[0]))**.5,(x[2]/max(1,x[0]))**.5,x[3],x[4],GL.get(p[1],('-',))[0]))
     for f,key in enumerate(F):
         P_,t=D[key];h_,d_=key[1],key[2];V=[(kk,)+(alias.get(c,c)[2]<<13,np.frombuffer(alias.get(c,c)[3],'u1')) for kk,c in VV[f]]
         if f in so:V.append((0xffff,3<<13,None))
@@ -243,8 +326,7 @@ def convierte(dirb,usos,base,log=print):
             t=B.W(q+4+i*4);a_,b_=(t>>14)+1,(t>>12&3)+1;P_.append((r[q+2+i*4],r[q+3+i*4],a_,b_));tl.append(px[t&0x7ff:][:a_*b_])
         tl=np.concatenate(tl);w=np.bincount(tl.ravel(),minlength=16)[1:].astype(float);V=[]
         for p in PVDP[f]:
-            C=np.array([demd(B.W(0x6bd34+p*32+i*2)&0xeee) for i in range(1,16)],float);e=[(colores.dist(C,l).min(1)*w).sum() for l in LL];ln=int(np.argmin(e))
-            lut=np.zeros(16,'u1');lut[1:]=colores.dist(C,LL[ln]).argmin(1)+1;V.append((0xf8+p,(ln+2)<<13,S.pon(tile4(lut[tl]),dma=True)))
+            q=GL[0xf8+p];lut=np.zeros(16,'u1');lut[1:]=q[1];V.append((0xf8+p,q[0]<<13,S.pon(tile4(lut[tl]),dma=True)))
         o=W(len(V),len(P_),len(tl),an,al)+b''.join(W(k,l)+L(a) for k,l,a in V);n=0
         for x,y,w_,hh in P_:o+=W(y,x,((w_-1)<<2|(hh-1))<<8|(w_*8),n);n+=w_*hh
         ta.append(o)

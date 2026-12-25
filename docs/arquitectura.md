@@ -21,14 +21,24 @@ código original a tile. El motor sube a la VRAM solo los tiles visibles y los s
 
 El texto del final ocupa ocho pantallas; cada una se escribe cuando va a entrar (`g_texpag`).
 
+Cuando la cámara cruza un borde del mapa el juego recoloca las pantallas; si la imagen es la misma, `rebasa` evita
+redibujar los dos planos, que costaba cinco cuadros.
+
 ## Sprites y colores
 
 Los 1.855 cuadros se parten en sprites de Mega Drive en la conversión, con una versión por cada combinación de colores.
-Las líneas 0 y 1 son de la ronda, y la 2 y la 3 comunes. Cada color de fondo sigue a una entrada de la paleta original,
+Las líneas 0 y 1 son de la ronda. En la 2 y la 3 el reparto de casillas es común (así los dibujos sirven para todas las
+rondas), pero cada ronda pone en ellas sus colores. Hay cuatro juegos de 60 colores por ronda: juego, viñetas, mapa y
+paso de las viñetas al juego; `momento` mira qué pantalla hay en el centro y elige. Los pesos salen de lo que se ve
+jugando (`datos/pesos.txt`). Cada color de fondo sigue a una entrada de la paleta original,
 así que los fundidos y ciclos de los fondos funcionan.
 
 En la placa el último sprite de la lista tapa a los demás; en la consola, el primero: el motor recorre la lista al revés.
-Los de prioridad 0 (puertas y quien sale por ellas) van en huecos del fondo; aquí se pintan sin recortar.
+Los de prioridad 0 (puertas y quien sale por ellas) van en huecos del fondo; en la cueva
+las paredes del plano B (`datos/paredes.txt`) llevan prioridad y los tapan.
+
+Si no caben los 80 sprites, el motor alterna en cuadros pares e impares los destellos y, si no basta, lo demás salvo
+Michael y el marcador (`v_apur`).
 
 La placa lleva además un VDP como el de la Mega Drive, que solo usa sprites: niños cautivos, sus anillos y el HELP! (14
 cuadros, `$6BC7C`). `g_svdp` los apunta y `sat_vdp` los pone detrás de los demás.
@@ -48,6 +58,7 @@ escrituras al YM2612 y mezcla tres voces en el DAC, al ritmo del temporizador A.
 
 `datos/usos.txt` apunta qué códigos de fondo y qué cuadros con qué paleta pide el juego: solo se convierte eso. Si
 faltara algo, se vería un hueco en el fondo o un sprite con colores de otro. Se amplía jugando con las pruebas.
+`datos/pesos.txt` tiene los píxeles medidos de cada color en cada escena y momento.
 
 ## Pruebas
 
