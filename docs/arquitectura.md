@@ -65,7 +65,8 @@ Los 1.855 cuadros se parten en sprites de Mega Drive en la conversión, con una 
 Las líneas 0 y 1 son de la ronda. En la 2 y la 3 el reparto de casillas es común (así los dibujos sirven para todas las
 rondas), pero cada ronda pone en ellas sus colores. Hay seis juegos de 60 colores por ronda: uno por cada fase
 (solo cambian las líneas 0 y 1), viñetas, mapa y paso de las viñetas al juego; `momento` mira qué pantalla hay en el
-centro y elige. Los pesos salen de lo que se ve jugando: `datos/pesos.txt` para las líneas comunes y
+centro y elige; si `$FFFFE12C` (índice del bucle de objetos) llega a 70 durante 12 cuadros seguidos (`R_JUG`), se está jugando
+aunque el suelo sean viñetas, y de ahí solo se vuelve al paso con `$FFFFED42` bit 1. Los pesos salen de lo que se ve jugando: `datos/pesos.txt` para las líneas comunes y
 `datos/pesos_fase.txt` para las de la ronda. Cada color de fondo sigue a una entrada de la paleta original,
 así que los fundidos y ciclos de los fondos funcionan.
 
@@ -86,7 +87,12 @@ La placa lleva además un VDP como el de la Mega Drive, que solo usa sprites: ni
 cuadros, `$6BC7C`). `g_svdp` los apunta y `sat_vdp` los pone detrás de los demás y por delante de los
 dos fondos: el juego escribe 6 en el registro de mezcla (`$E42001`).
 
-Si los dibujos pasan de `MAXSPR`, las versiones de color más parecidas de un mismo cuadro comparten datos.
+Si los dibujos pasan de `MAXSPR`, primero las paletas que se ven casi igual que otra usan la suya en todos sus cuadros, y
+luego se eligen troceados con más piezas y menos relleno (`CP` en `tools/cuadros.py`). Parte de los dibujos va en huecos: tramos
+sin usar de las tablas de fondo y saltos de 128 KB (`Datos.hue`). El reparto de colores prueba `MWINT` comienzos (320).
+
+El marcador son sprites. `sat_textos` quita las columnas vacías de cada grupo de letras y, con Mega CD, `marcador` (`sprites.s`)
+esconde CREDIT, INSERT COIN y PUSH START mientras las líneas 200-207 pasen de 320 píxeles, y 60 cuadros más.
 
 ## Código y datos del programa
 

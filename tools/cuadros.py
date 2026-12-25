@@ -37,8 +37,8 @@ def cubre(o,cp,B=6):
                             if b not in sig or sig[b][0]>c2:sig[b]=(c2,ps+((c0,r,w,h),))
         haz=dict(sorted(sig.items(),key=lambda t:t[1][0]+t[0].count(1)*(1+cp/12))[:B])
     return mej
-def trocea(im,cp=5):
-    """cp: lo que cuesta un sprite en tiles; la consola solo admite 80 en pantalla"""
+def trocea(im,cp=5,B=20,T=8):
+    """cp: lo que cuesta un sprite en tiles; la consola solo admite 80 en pantalla. B y T: lo que se busca"""
     ys,xs=np.nonzero(im)
     if not len(ys):return []
     y0,y1,x0,x1=ys.min(),ys.max()+1,xs.min(),xs.max()+1;c=[];b=None
@@ -46,10 +46,11 @@ def trocea(im,cp=5):
         for ox in range(8):
             Y=y0-oy;X=x0-ox;R=(y1-Y+7)//8;K=(x1-X+7)//8;q=np.zeros((R*8,K*8),bool);q[y0-Y:y1-Y,x0-X:x1-X]=im[y0:y1,x0:x1]!=0;o=q.reshape(R,8,K,8).any((1,3));c.append((o.sum()+R*K*.05,Y,X,o))
     c.sort(key=lambda t:t[0])
-    for _,Y,X,o in c[:5]:
-        m=cubre(o,cp)
+    for _,Y,X,o in c[:T]:
+        m=cubre(o,cp,B)
         if b is None or m[0]<b[0]:b=(m[0],[(int(X+a*8),int(Y+r*8),w,h) for a,r,w,h in m[1]])
     return b[1]
+CP=(5,3,2,1)                                    # de menos piezas a menos octetos
 def tiles(im,P):
     """nibbles de las piezas en orden de Mega Drive: (n,8,8)"""
     H,W=im.shape;q=np.zeros((H+80,W+80),'u1');q[40:40+H,40:40+W]=im;o=[]
@@ -58,19 +59,24 @@ def tiles(im,P):
             for j in range(h):o.append(q[40+y+j*8:48+y+j*8,40+x+i*8:48+x+i*8])
     return np.array(o,'u1') if o else np.zeros((0,8,8),'u1')
 def _uno(a):
-    N,k=a;im=pixeles(N,*k);P=trocea(im);return k,P,tiles(im,P)
+    N,k=a;im=pixeles(N,*k);o=[]
+    for cp in CP:
+        P=trocea(im,cp)
+        if not o or sum(w*h for *_,w,h in P)<len(o[-1][1]):o.append((P,tiles(im,P)))
+    return k,o
 def todos(cruda,spr):
+    """F: cuadros; D: para cada dibujo, sus troceados posibles [(piezas, tiles)], cada uno con mas piezas y menos octetos que el anterior"""
     from multiprocessing import Pool
     F,N=lee(cruda,spr);u=sorted(set(F));g=[]
     with Pool() as p:R=p.map(_trozo,[(cruda,spr,u[i::16]) for i in range(16)])
     D={}
     for r in R:
-        for k,P,t in r:D[k]=(P,t)
+        for k,o in r:D[k]=o
     return F,D
 def _trozo(a):
     c,s,u=a;_,N=lee(c,s);return [_uno((N,k)) for k in u]
 if __name__=='__main__':
-    import sys,time,collections;d=sys.argv[1];t0=time.time();F,D=todos(open(d+'/cruda.bin','rb').read(),open(d+'/sprites.bin','rb').read())
+    import sys,time,collections;d=sys.argv[1];t0=time.time();F,D=todos(open(d+'/cruda.bin','rb').read(),open(d+'/sprites.bin','rb').read());D={k:o[0] for k,o in D.items()}
     n=[len(v[1]) for v in D.values()];p=[len(v[0]) for v in D.values()]
     print(len(F),'cuadros',len(D),'distintos',sum(n),'tiles',sum(n)*32,'octetos; piezas',sum(p),'max',max(p),'tiles max',max(n),'%.1fs'%(time.time()-t0))
     print('raw',sum(k[1]*k[2] for k in D))

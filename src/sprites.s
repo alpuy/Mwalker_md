@@ -102,7 +102,79 @@ sprites:
         clr.l   (a6)+
         rts
 .hay:   clr.b   -5(a6)
+        if SUB
+        bra     marcador
+        else
         rts
+        endif
+
+        if SUB
+; CREDIT, INSERT COIN y PUSH START (bit 7 de la forma) comparten linea con quien pasa por abajo. Si no cabe todo en 320 puntos se esconden, y no
+; vuelven hasta que quepan durante un rato
+marcador:
+        lea     W_SAT,a0
+        lea     -18(sp),sp              ; ancho que empieza (o acaba) en cada una de las 8 lineas
+        clr.l   (sp)
+        clr.l   4(sp)
+        clr.l   8(sp)
+        clr.l   12(sp)
+        clr.w   16(sp)
+        move.w  R_V+v_nsp.w,d7
+        subq.w  #1,d7
+        moveq   #0,d5
+.m:     move.w  (a0),d0
+        move.b  2(a0),d1
+        bpl.s   .m0
+        moveq   #1,d5                   ; hay rotulo
+.m0:    subi.w  #128+200,d0             ; primera linea del sprite, contando desde la 200
+        cmpi.w  #8,d0
+        bge.s   .ms
+        moveq   #3,d2
+        and.b   d1,d2
+        addq.w  #1,d2
+        lsl.w   #3,d2
+        add.w   d0,d2                   ; la de despues de la ultima
+        ble.s   .ms
+        tst.w   d0
+        bpl.s   .m1
+        moveq   #0,d0
+.m1:    cmpi.w  #8,d2
+        bls.s   .m2
+        moveq   #8,d2
+.m2:    andi.w  #$0c,d1
+        addq.w  #4,d1
+        add.w   d1,d1                   ; ancho en puntos
+        add.w   d0,d0
+        add.w   d2,d2
+        add.w   d1,(sp,d0.w)
+        sub.w   d1,(sp,d2.w)
+.ms:    addq.l  #8,a0
+        dbra    d7,.m
+        moveq   #0,d0
+        moveq   #7,d1
+        move.l  sp,a1
+.ml:    add.w   (a1)+,d0
+        cmpi.w  #320,d0
+        bhi.s   .mno
+        dbra    d1,.ml
+        tst.w   R_V+v_cred.w
+        beq.s   .mq
+        subq.w  #1,R_V+v_cred.w
+        bra.s   .me
+.mno:   move.w  #60,R_V+v_cred.w
+.me:    tst.w   d5
+        beq.s   .mq
+        lea     W_SAT,a0
+        move.w  R_V+v_ntx.w,d7
+        bra.s   .mz
+.mb:    tst.b   2(a0)
+        bpl.s   .mc
+        clr.w   (a0)                    ; fuera de la pantalla no ocupa linea
+.mc:    addq.l  #8,a0
+.mz:    dbra    d7,.mb
+.mq:    lea     18(sp),sp
+        rts
+        endif
 
         if SUB
 ; Solo en el sub-CPU, que tiene tiempo. Si no caben los 80 sprites, escoge quien se queda sin salir en este cuadro, los menos posibles. Primero sombras y llamas en fila (siempre

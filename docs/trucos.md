@@ -50,12 +50,18 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 ## Sprites
 
 - Parte cada cuadro en la conversión, no en la consola, contando que cada sprite de más también cuesta: hay 80.
-- Una versión del dibujo por combinación de colores. Las más parecidas comparten datos cuando falta sitio.
+- Una versión del dibujo por combinación de colores. Si falta sitio, **comparte la paleta entera, nunca cuadro a cuadro**: si cada
+  cuadro de animación toma prestados colores distintos, el personaje cambia de color al moverse.
+- Antes de compartir colores, recorta relleno: cada dibujo se puede partir en más piezas con menos tiles vacíos. Empieza por
+  los que menos salen, que son los que menos gastan de los 80 sprites. Aquí, un 4 % más de piezas ahorró unos 180 KB.
+- Las tablas código -> tile tienen tramos que el juego nunca pide: ahí caben dibujos. Comprueba jugando que ninguna casilla los lee.
 - Caché en VRAM por trozos de 8 tiles con el último cuadro en que se usó; una pista por dibujo evita buscar.
 - La placa pinta encima el último sprite y la consola el primero: recorre la lista al revés.
 - **Si sobran sprites, quita los justos y siempre los mismos.** Alternar toda la lista hace parpadear la pantalla entera por
   cinco piezas de más. Cuenta primero las que se verán (con las que asoman por un borde, de una en una: si se estima, lo
   quitado va y viene) y empieza por lo que menos se echa en falta: sombras, partículas repetidas.
+- **Vigila los 320 píxeles por línea, no solo los 80 sprites.** Un marcador hecho con sprites puede llenar casi una línea entera
+  y borrar a quien pase por ella. Recorta las letras vacías y esconde el rótulo prescindible mientras la línea no dé más de sí.
 - **Antes de arreglar un parpadeo, mira la lista del juego original.** Parte es suyo: aquí, el personaje herido y los
   fantasmas salen un cuadro sí y otro no también en la placa.
 - Lo que tiene que pasar por detrás de una pared: prioridad baja en el sprite, alta en esos tiles.
@@ -70,6 +76,9 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 ## Colores
 
 - Agrupa por **momento** (juego, viñetas, mapa), no por juego entero: cada uno con sus cuatro líneas.
+- **No adivines el momento por la pantalla que hay en el centro:** hay fases que se juegan encima de las viñetas. Busca una señal
+  del propio juego (aquí, que el bucle de objetos llegue al final) y que tenga inercia para no ir y venir.
+- Si el motor y las herramientas de medida comparten un criterio, comparten también su fallo: al corregirlo, vuelve a medir.
 - Pesa cada color por los píxeles que se ven jugando, no por los que hay en la ROM.
 - Fija las líneas de los personajes y deja a cada fase las de su fondo.
 - Que cada color siga a una entrada de la paleta original: así los fundidos y los ciclos de color salen gratis.

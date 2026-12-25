@@ -126,6 +126,7 @@ R_DIF   equ $ffff5f4a           ; primera (0 = ninguna)
 R_DIU   equ $ffff5f4c           ; ultima
 R_ASC   equ $ffff5f58           ; los dos planos van cada uno por su lado (ascensor): el fondo pierde sus paredes delanteras. Cuadros que quedan
 R_ENC   equ $ffff5f5a           ; octeto: la pantalla esta encendida
+R_JUG   equ $ffff5f5c           ; octeto: cuadros seguidos en que el juego ha movido todos sus objetos (hasta 12)
 R_DES   equ $ffff5f50           ; desplazamientos que se estan viendo (4 palabras: x A, x B, y A, y B)
 v_clav  equ v_map                   ; clave del dibujo que busca sitio (v_map solo se usa al dibujar fondos)
 ; colores de las lineas 0 y 1 al principio; las otras dos son fijas y se cargan con la escena
@@ -2265,6 +2266,8 @@ celdas: move.l  R_V+v_map.w,a2
         move.w  d3,d1
         andi.w  #$1fff,d1
         add.w   d1,d1
+        cmpi.w  #R_REF-R_RAN,d1         ; los codigos que no salian al jugar tienen dibujos en su sitio de la tabla: que no se salga de R_RAN
+        bcc.s   .vacia
         move.w  (a3,d1.w),d4
         beq.s   .nueva
 .hay:   and.w   R_V+v_mpri.w,d3               ; el bit 15 de la tabla: paredes que tapan a quien sale por una puerta
@@ -2288,6 +2291,8 @@ celdas: move.l  R_V+v_map.w,a2
         bsr     suelta
         dbra    d7,.c
         rts
+.vacia: moveq   #0,d3
+        bra.s   .pon
 .nueva: move.w  R_V+v_libre.w,d4
         beq     .sin
         tst.w   R_V+v_inm.w
@@ -2487,7 +2492,23 @@ colores:
         cmpi.w  #5,R_V+v_esc.w
         bcc.s   .r
         bsr     momento
-        move.b  R_V+v_mom.w,d1
+        lea     R_JUG,a1                ; hay fases que se juegan encima de las vinetas: la pantalla del centro no basta
+        cmpi.b  #70,$ffffe12c.w         ; indice del bucle de objetos: llega a 70 si se esta jugando
+        beq.s   .ju
+        clr.b   (a1)
+        bra.s   .nj
+.ju:    cmpi.b  #12,(a1)
+        bcc.s   .jue
+        addq.b  #1,(a1)
+.nj:    cmpi.w  #3,d0                   ; y de jugar no se vuelve a las vinetas, salvo que empiece otra escena suya
+        bne.s   .nj2
+        tst.b   R_V+v_mom.w
+        bne.s   .nj2
+        btst    #1,$ffffed42.w
+        bne.s   .nj2
+.jue:   moveq   #0,d0
+.nj2:   move.b  R_V+v_mom.w,d1
+        tst.w   d0
         move.b  d0,R_V+v_mom.w
         bne.s   .mo
         moveq   #0,d2                   ; jugando, los de su fase dentro de la ronda (1 | 2-4 | 5-7 | 8-10 | 11-13)
@@ -2737,16 +2758,17 @@ suelta_txt:
         lea     R_TUS-1.w,a4
         subq.b  #1,(a4,d1.w)
         rts
-sat_textos:
+sat_textos:                             ; cada grupo, sin las columnas vacias de los lados: en cada linea solo caben 320 puntos de sprites
         lea     R_SAT.w,a0
         lea     R_GTX.w,a1
-        move.l  R_V+v_tab.w,a3
+        lea     R_TXT+48,a2
+        lea     d_vacias,a4
         moveq   #0,d5                   ; numero de sprite
         move.w  #128,d6                 ; y
 .y:     move.w  #128,d7
 .x:     moveq   #0,d0
         move.b  (a1)+,d0
-        beq.s   .n
+        beq     .n
         subq.w  #1,d0
         lsl.w   #2,d0
         addi.w  #$680,d0
@@ -2754,18 +2776,52 @@ sat_textos:
         bcs.s   .d
         addi.w  #$c0,d0
 .d:     ori.w   #$e000,d0               ; las letras usan siempre la linea 3
-        addq.w  #1,d5
+        moveq   #0,d1                   ; primera columna con algo (*2)
+        moveq   #6,d3                   ; y ultima
+.p1:    move.w  (a2,d1.w),d2
+        andi.w  #$1ff,d2
+        tst.b   (a4,d2.w)
+        bne.s   .p3
+        addq.w  #2,d1
+        cmpi.w  #8,d1
+        bcs.s   .p1
+        moveq   #0,d1                   ; se acaba de borrar
+        bra.s   .p4
+.p3:    move.w  (a2,d3.w),d2
+        andi.w  #$1ff,d2
+        tst.b   (a4,d2.w)
+        bne.s   .p4
+        subq.w  #2,d3
+        bra.s   .p3
+.p4:    move.w  (a2,d1.w),d2
+        sub.w   d1,d3
+        add.w   d3,d3                   ; (columnas-1)*4
+        cmpi.w  #128+200,d6             ; CREDIT, INSERT COIN y PUSH START: el sub-CPU los quita si no caben (bit 7, que el VDP no mira)
+        bne.s   .p5
+        andi.w  #$1ff,d2
+        cmpi.w  #$60,d2
+        bcc.s   .p5
+        tst.b   R_V+v_cd.w
+        beq.s   .p5
+        ori.w   #$80,d3
+.p5:    addq.w  #1,d5
         move.w  d6,(a0)+
-        move.b  #$0c,(a0)+
+        move.b  d3,(a0)+
         move.b  d5,(a0)+
+        lsr.w   #1,d1
+        add.w   d1,d0
         move.w  d0,(a0)+
-        move.w  d7,(a0)+
-.n:     addi.w  #32,d7
+        lsl.w   #3,d1
+        add.w   d7,d1
+        move.w  d1,(a0)+
+.n:     addq.l  #8,a2
+        addi.w  #32,d7
         cmpi.w  #128+320,d7
-        bcs.s   .x
+        bcs     .x
+        lea     128-80(a2),a2
         addq.w  #8,d6
         cmpi.w  #128+224,d6
-        bcs.s   .y
+        bcs     .y
         move.w  d5,R_V+v_ntx.w
         rts
 

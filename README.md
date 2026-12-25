@@ -12,7 +12,7 @@ Hace falta Python 3 con numpy (`pip install numpy`).
 
     python3 construye.py mwalk.zip moonwalker.md
 
-Tarda menos de un minuto. Los intermedios quedan en `build/`.
+Tarda unos minutos la primera vez. Los intermedios quedan en `build/`.
 
 ## Mandos
 

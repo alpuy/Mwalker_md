@@ -54,6 +54,7 @@ La lista completa está en `parchea`, en `construye.py`.
 | `$FFE110`, `$FFE114` | cámara |
 | `$FFE118` | fase en curso; `$FFFF` si no hay |
 | `$FFE126` | número de fase, desde 1 |
+| `$FFE12C` | índice del bucle de objetos; se queda en 70 cuando lo acaba, señal de que se está jugando |
 | `$FFE130` | dirección de la lista de sprites |
 | `$FFC000` | objetos, de 96 octetos; el primero es Michael |
 

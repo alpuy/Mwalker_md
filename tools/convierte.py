@@ -6,7 +6,7 @@ import cuadros,colores
 from fondos import *
 ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62,0x04]
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*v)
-MAXSPR=2125000                                 # octetos para los dibujos de los sprites
+MAXSPR=2125000                                 # octetos para los dibujos de los sprites, sin contar los que van en huecos
 NM=6;GM=[0,4,5]                                # momentos: 0, 4 y 5 el juego en la primera, segunda y tercera fase de la ronda; 1 vinetas; 2 mapa; 3 paso de las vinetas al juego
 PVDP=[(0,1,2)]*9+[(1,)]*2+[(3,)]*3        # paletas de cada cuadro del VDP
 def lee_usos(f):
@@ -34,6 +34,7 @@ def tile4(px):
     """(n,8,8) de 0-15 -> octetos"""
     p=np.asarray(px,'u1');return (p[:,:,0::2]<<4|p[:,:,1::2]).astype('u1').reshape(len(p),32)
 QUICIO={0x15d4,0x15f3,0x15f4,0x15fb,0x1604,0x161a,0x161b,0x1621,0x1622,0x1627}  # ronda 3: el marco de las puertas, delante de quien sale
+NINT=int(os.environ.get('MWINT','320'))             # intentos del reparto de colores
 MAXT=4543                                       # R_RAN llega hasta R_REF: 4544 tiles por escena, contando el vacio
 def cabe(T,maps,CF):
     """si una escena pasa de MAXT tiles, une los que se ven casi igual en todas las fases de la ronda"""
@@ -60,23 +61,31 @@ def cabe(T,maps,CF):
     return [t for x,t in enumerate(T) if x not in al],[((M&0xe000)|m[M&0x1fff]).astype('u2') for M in maps],(peor/64/len(CF))**.5
 class Datos:
     """bloques de la ROM con alineacion y sin cruzar 128 K cuando hace falta"""
-    def __init__(s,base):s.base=base;s.b=bytearray();s.sym={};s.ya={}
+    def __init__(s,base):s.base=base;s.b=bytearray();s.sym={};s.ya={};s.hue=[]
     def pon(s,x,n=None,dma=False,al=2):
         x=bytes(x)
         if dma:
             h=hashlib.md5(x).digest()
             if h in s.ya:return s.ya[h]
-            al=32
+            al=32;q=[]
+            for i,(a,b) in enumerate(s.hue):                                # en un hueco, si cabe: el que menos deje
+                a=(a+31)&~31
+                if a>>17!=(a+len(x)-1)>>17:a=(a+0x1ffff)&~0x1ffff
+                if a+len(x)<=b:q.append((b-a-len(x),i,a))
+            if q and x:
+                _,i,a=min(q);b0,b1=s.hue.pop(i);s.hue+=[z for z in((b0,a),(a+len(x),b1)) if z[1]-z[0]>=128];s.b[a-s.base:a-s.base+len(x)]=x;s.ya[h]=a
+                if n:s.sym[n]=a
+                return a
         while (s.base+len(s.b))%al:s.b.append(0)
         a=s.base+len(s.b)
-        if dma and len(x)<=0x20000 and a>>17!=(a+len(x)-1)>>17:s.b+=bytes(0x20000-(a&0x1ffff));a=s.base+len(s.b)
+        if dma and len(x)<=0x20000 and a>>17!=(a+len(x)-1)>>17:s.hue.append((a,(a|0x1ffff)+1));s.b+=bytes(0x20000-(a&0x1ffff));a=s.base+len(s.b)
         s.b+=x
         if dma:s.ya[h]=a
         if n:s.sym[n]=a
         return a
 def convierte(dirb,usos,base,log=print):
     B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);PE,PAR,PARC=lee_pesos(os.path.dirname(usos));PF=lee_pesos(os.path.dirname(usos),'/pesos_fase.txt')[0];lis=listas(B);pool=Pool()
-    F,D=cuadros.todos(r,open(dirb+'/sprites.bin','rb').read());nF=len(F)
+    F,D=cuadros.todos(r,open(dirb+'/sprites.bin','rb').read());nF=len(F);DO=D;D={k:o[0] for k,o in DO.items()}
     PS=lambda p:np.array([rgb(B.W(0x593a4+p*28+i*2)) for i in range(14)])
     hist=[np.bincount(D[k][1].ravel(),minlength=16)[1:15].astype(float) for k in F]
     # --- lineas 2 y 3: comunes a todo el juego
@@ -113,7 +122,7 @@ def convierte(dirb,usos,base,log=print):
     # el reparto de casillas sale de lo que se ve en cada ronda; luego cada momento ajusta los colores de las suyas
     NEG=np.full((5,2,15,3),np.nan);NEG[:,1,14]=0                       # el blanco y el negro hacen falta para textos y sombras
     X=np.array(X,float);WT=np.array(Wt).reshape(len(X),5,4)/np.array(IMP);W5=(WT*np.array([1,.12,.12,.04])).sum(2);gr=np.array(gr)
-    e,C5,ln_,sl_=min(pool.map(colores.conjuntas,[(X,W5,gr,per,2,s,NEG) for s in range(64)],1),key=lambda x:x[0]);log('lineas comunes, error %.1f, %d paletas'%((e/5)**.5,len(com)))
+    e,C5,ln_,sl_=min(pool.map(colores.conjuntas,[(X,W5,gr,per,2,s,NEG) for s in range(NINT)],1),key=lambda x:x[0]);log('lineas comunes, error %.1f, %d paletas'%((e/5)**.5,len(com)))
     CL=np.repeat(C5[:,None],4,1);ocu=np.zeros((5,4,2,15),bool);ocu[:,:,1,14]=True      # casillas que hacen falta en cada momento
     casa=ln_[gr]*15+sl_
     for k in range(5):
@@ -175,7 +184,7 @@ def convierte(dirb,usos,base,log=print):
             for m in range(NM):
                 q=0 if m in GM else m;z=ocu[k,m] if q else np.ones((2,15),bool);F_[m,2:][z]=CL[k,q][z]
             X=np.array(X,float);Wt=np.array(Wt);gr=np.array(gr)
-            e,CF,ln_,sl_=min(pool.map(colores.conjuntas,[(X,Wt,gr,per,4,s_,F_) for s_ in range(64)],1),key=lambda x:x[0]);LN=CF[0];desc=[]
+            e,CF,ln_,sl_=min(pool.map(colores.conjuntas,[(X,Wt,gr,per,4,s_,F_) for s_ in range(NINT)],1),key=lambda x:x[0]);LN=CF[0];desc=[];log('escena %d: reparto de colores, error %.2f'%(k,e**.5))
             for m in range(NM):
                 for ln in range(4):
                     for i in range(15):
@@ -242,7 +251,9 @@ def convierte(dirb,usos,base,log=print):
                 M[c]=ti[d]|(ln<<13|par<<15 if ti[d] else 0)
             maps.append(M if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
         if k<5:
-            T,maps,peor=cabe(T,maps,CF[GM]);maps=[S.pon(M.astype('>u2').tobytes()) for M in maps]
+            T,maps,peor=cabe(T,maps,CF[GM]);MM=maps;maps=[S.pon(M.astype('>u2').tobytes()) for M in maps]
+            for M,a_ in zip(MM,maps):                                       # los codigos que no se usan dejan sitio para dibujos (celdas comprueba el limite por si acaso)
+                z_=np.flatnonzero(np.diff(np.concatenate([[1],(M!=0).astype(int),[1]])));S.hue+=[(a_+2*max(int(x),16),a_+2*int(y)) for x,y in zip(z_[::2],z_[1::2]) if y-x>=128]
             if peor:log('escena %d: tiles casi iguales fundidos hasta caber en R_RAN, el peor con error %.1f por pixel'%(k,peor))
         assert len(T)<=MAXT
         for p in gs[k]:
@@ -304,38 +315,44 @@ def convierte(dirb,usos,base,log=print):
             c=hechas[kk];OBJ.setdefault(c,{});OBJ[c][(k,p)]=OBJ[c].get((k,p),0)+n
         if not V:c=(key,-1,GL[com[0]][0],bytes((0,)+GL[com[0]][1]+(0,)));OBJ.setdefault(c,{(0,com[0]):1});V.append((com[0],c))
         VV.append(V)
-    # si no cabe todo, los dibujos con dos versiones de color casi iguales se quedan con una
-    porq=collections.defaultdict(list);alias={};ah=0;pe=0.
-    for c in OBJ:porq[c[0]].append(c)
-    def ve(c,k):l=LNS[c[1]] if c[1]>=0 else np.concatenate([np.zeros((30,3)),LLK[k][0],LLK[k][1]]).reshape(4,15,3);return l[c[2]][np.frombuffer(c[3],'u1')[1:15].astype(int)-1]
-    def coste(c,d):
-        if d[1]>=0 and d[1]!=c[1] or d[1]<0 and d[2]==2 and c[1]>4:return None      # en las pantallas sueltas la linea 2 es propia
-        h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];e=0
-        for (k,p),n in OBJ[c].items():
-            C=PS(p);e+=n**.5*(((((C-ve(d,k))*colores.P3)**2).sum(1)-(((C-ve(c,k))*colores.P3)**2).sum(1))*h).sum()
-        return e
-    tot=lambda:sum(len(D[c[0]][1])*32 for c in {(c[0],c[3]) for c in OBJ if c not in alias} for c in [c])
-    cand=[]
-    for q,cs in porq.items():
-        for c in cs:
-            for d in cs:
-                if c is d:continue
-                e=coste(c,d)
-                if e is not None:cand.append((max(e,0)/max(1,len(D[q][1])*32),c,d))
-    cand.sort(key=lambda x:x[0]);usado=set();T0=tot();quita=max(0,T0-MAXSPR);viv=collections.Counter((c[0],c[3]) for c in OBJ)
-    for e,c,d in cand:
-        if ah>=quita:break
-        if c in alias or c in usado or d in alias:continue
-        alias[c]=d;usado.add(d);viv[(c[0],c[3])]-=1;pe=e
-        if not viv[(c[0],c[3])]:ah+=len(D[c[0]][1])*32
-    log('sprites: %d octetos, sobran %d; %d versiones compartidas, la peor con error %.0f'%(T0,quita,len(alias),pe))
-    if os.environ.get('MWINF'):
-        R=collections.defaultdict(lambda:[0,0,0,0,0])
-        for c,us in OBJ.items():
-            h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15];d=alias.get(c,c)
-            for (k,p),n in us.items():
-                C=PS(p);x=R[(k,p)];x[0]+=n*h.sum();x[1]+=n*((((C-ve(c,k))*colores.P3)**2).sum(1)*h).sum();x[2]+=n*((((C-ve(d,k))*colores.P3)**2).sum(1)*h).sum();x[3]+=c!=d;x[4]+=1
-        for p,x in sorted(R.items(),key=lambda q:-q[1][2]):log('escena %d pal %d pix %.2g error %.0f -> %.0f compartidas %d/%d linea %s'%(*p,x[0],(x[1]/max(1,x[0]))**.5,(x[2]/max(1,x[0]))**.5,x[3],x[4],GL.get(p[1],('-',))[0]))
+    # si no cabe todo: primero, las paletas que se ven casi igual que otra usan la suya en todos sus cuadros (si fuera cuadro a cuadro,
+    # el personaje cambiaria de color al moverse); y luego, dibujos en mas piezas con menos relleno, empezando por los que menos salen
+    alias={}
+    def ve(a,k):l=LNS[a[0]] if a[0]>=0 else np.concatenate([np.zeros((30,3)),LLK[k][0],LLK[k][1]]).reshape(4,15,3);return l[a[1]][np.frombuffer(a[2],'u1')[1:15].astype(int)-1]
+    fin=lambda c:alias.get(c,c)
+    asp=collections.defaultdict(list)
+    for c in OBJ:asp[c[1:]].append(c)
+    viv=collections.Counter((c[0],c[3]) for c in OBJ);par=[]
+    for u,cs in asp.items():
+        for v in asp:
+            if v[2]==u[2] or v[0]>=0 and v[0]!=u[0] or v[0]<0 and v[1]==2 and u[0]>4:continue      # en las pantallas sueltas la linea 2 es propia
+            a=sum(len(D[c[0]][1]) for c in cs if viv[(c[0],c[3])]==1 and (c[0],v[2]) in viv)*32
+            if a<1500:continue
+            e0=e1=0;w=1e-9
+            for c in cs:
+                h=np.bincount(D[c[0]][1].ravel(),minlength=16)[1:15]
+                for (k,p),n in OBJ[c].items():
+                    C=PS(p);x=n**.5*h;w+=x.sum();e0+=((((C-ve(u,k))*colores.P3)**2).sum(1)*x).sum();e1+=((((C-ve(v,k))*colores.P3)**2).sum(1)*x).sum()
+            e0,e1=(e0/w)**.5,(e1/w)**.5
+            if e1<=e0*1.02 or e1<40:par.append((e1-e0,a,u,v))
+    usa=set();qui=set()
+    for _,a,u,v in sorted(par,key=lambda x:x[0]):
+        if u in qui or u in usa or v in qui:continue
+        qui.add(u);usa.add(v)
+        for c in asp[u]:alias[c]=(c[0],)+v
+        log('sprites: %s se ven como %s, %d octetos'%(sorted({q for c in asp[u] for q in OBJ[c]}),sorted({q for c in asp[v] for q in OBJ[c]})[:3],a))
+    nve=collections.Counter(k for k,_ in {(fin(c)[0],fin(c)[3]) for c in OBJ});sale=collections.Counter()
+    for c,us in OBJ.items():sale[c[0]]+=sum(us.values())
+    hue=sum(b-a for a,b in S.hue if b-a>=512);tope=MAXSPR+int(hue*.93);T0=tt=sum(len(D[k][1])*32*n for k,n in nve.items());pz0=sum(sale[k]*len(D[k][0]) for k in nve);niv=collections.Counter()
+    pas=[]
+    for k,n in nve.items():                                             # cada paso: lo que ahorra y las piezas que cuesta
+        o=DO[k];i=0
+        while i+1<len(o):
+            m,g=min(((len(o[g][0])-len(o[i][0]))*(sale[k]+1)/((len(o[i][1])-len(o[g][1]))*32*n),g) for g in range(i+1,len(o)));pas.append((m,k,i,g));i=g
+    for m,k,i,g in sorted(pas,key=lambda x:x[0]):
+        if tt<=tope:break
+        if niv[k]==i:tt-=(len(DO[k][i][1])-len(DO[k][g][1]))*32*nve[k];niv[k]=g;D[k]=DO[k][g]
+    log('sprites: %d octetos, %d en huecos, tope %d; quedan %d. Piezas +%.1f%%'%(T0,hue,tope,tt,100*sum(sale[k]*len(D[k][0]) for k in nve)/pz0-100));assert tt<=tope
     for f,key in enumerate(F):
         P_,t=D[key];h_,d_=key[1],key[2];V=[(kk,)+(alias.get(c,c)[2]<<13,np.frombuffer(alias.get(c,c)[3],'u1')) for kk,c in VV[f]]
         if f in so:V.append((0xffff,3<<13,None))
