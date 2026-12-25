@@ -28,6 +28,7 @@ PH      equ 32                  ; canal FM (0-4) o voz del DAC, -1 ninguno
 PR      equ 33                  ; prioridad al repartir canales
 VIVA    equ 34                  ; la pista tiene PH puesto alguna vez
 UV      equ 35                  ; ultimo volumen llevado al canal (volumen + fundido), $80 = hay que mirarlo
+UT      equ 36                  ; ultimo tono llevado al canal ($FFFF ninguno)
 ; canal FM
 cPIS    equ 0                   ; pista que lo usa
 cVOZ    equ 2
@@ -58,7 +59,7 @@ s_fade  rs.b 1
 s_pr1   rs.b 1
 s_pr2   rs.b 1
 s_modo  rs.b 1
-s_hueco rs.b 1                  ; bloques de silencio que faltan por escribir
+s_hueco rs.b 1                  ; el DAC esta en marcha
 s_ll    rs.w 1                  ; posicion de llenado del anillo
 s_c1    rs.w 1                  ; compas: activo, mitad
 s_c1n   rs.b 1
@@ -73,11 +74,13 @@ s_c2t   rs.b 1
 s_c2a   rs.b 1
 s_c2p   rs.w 1
 s_pal   rs.w 1
-s_cola  rs.b 720
+s_z     rs.b 4                  ; bloques de silencio que faltan en el anillo de cada voz
+s_cola  rs.b 716
+s_modz  rs.b 1                  ; modo que ya tiene el Z80
+s_libre rs.b 1
 s_fin   rs.b 0
-S_TOPE  equ s_cola+720-140
 ; RAM del Z80
-Z_PCM   equ $a01000
+Z_PCM   equ $a01000             ; un anillo por voz: +0, +$500 y +$600. El Z80 los suma
 Z_PUE   equ $a01100
 Z_REG   equ $a01200
 Z_VAL   equ $a01300
@@ -105,7 +108,14 @@ z_l:    dc.b    $1a,$1f                 ; ld a,(de) / rra
         dc.b    $30,z_f-*-2             ; jr nc,z_f
 z_1:    dc.b    $1a,$07
         dc.b    $38,z_1-*-2             ; ocupado
-        dc.b    $3e,$2a,$12,$1c,$7e,$ee,$80,$12,$1d,$2c,$7d,$32,$00,$14 ; DAC = (hl)^80 / inc l / (1400)=l
+        dc.b    $3e,$2a,$12,$1c                 ; ld a,2a / ld (de),a / inc e
+        dc.b    $7e,$26,$15,$86                 ; ld a,(hl) / ld h,15 / add a,(hl)
+        dc.b    $ea
+        dc.b    (z_c1-z80)&255,(z_c1-z80)>>8    ; jp pe: se pasa
+z_r1:   dc.b    $26,$16,$86,$ea
+        dc.b    (z_c2-z80)&255,(z_c2-z80)>>8
+z_r2:   dc.b    $26,$10,$ee,$80,$12,$1d         ; ld h,10 / xor 80 / ld (de),a / dec e
+        dc.b    $04,$78,$32,$00,$14,$07,$6f     ; inc b / (1400)=b / rlca / ld l,a: la muestra n esta en la direccion 2n (+1 desde la 128)
 z_2:    dc.b    $1a,$07
         dc.b    $38,z_2-*-2
         dc.b    $3e,$27,$12,$1c,$3a,$03,$14,$12,$1d                     ; rearma el temporizador
@@ -115,6 +125,10 @@ z_3:    dc.b    $1a,$07
         dc.b    $38,z_3-*-2
         dc.b    $e5,$69,$26,$11,$5e,$24,$7e,$12,$1c,$24,$7e,$12,$1e,$00,$e1,$0c,$79,$32,$02,$14
         dc.b    $18,z_l-*-2
+z_c1:   dc.b    $17,$3f,$3e,$7f,$ce,$00         ; rla / ccf / ld a,7f / adc a,0
+        dc.b    $18,z_r1-*-2
+z_c2:   dc.b    $17,$3f,$3e,$7f,$ce,$00
+        dc.b    $18,z_r2-*-2
 z_fin:  even
 
 snd_ini:movem.l d0-d1/a0-a1/a5,-(sp)
@@ -130,7 +144,7 @@ snd_ini:movem.l d0-d1/a0-a1/a5,-(sp)
 .c:     move.b  (a0)+,(a1)+
         dbra    d0,.c
         lea     Z_PCM,a1
-        move.w  #$41f,d0
+        move.w  #$6ff,d0
 .d:     clr.b   (a1)+
         dbra    d0,.d
         move.b  #$15,Z_MODO
@@ -205,32 +219,81 @@ tic:    lea     s_cola(a5),a2
         ; los efectos callan a su pista de musica
         lea     s_pis+12*TPIS(a5),a0            ; $ED
         lea     s_pis+6*TPIS(a5),a1             ; $E7
-        moveq   #5,d0
-.m:     bclr    #6,(a1)
-        tst.b   (a0)
+        bclr    #6,0(a1)
+        tst.b   0(a0)
+        bpl.s   .m0
+        bset    #6,0(a1)
+.m0:
+        bclr    #6,40(a1)
+        tst.b   40(a0)
         bpl.s   .m1
-        bset    #6,(a1)
-.m1:    lea     TPIS(a0),a0
-        lea     TPIS(a1),a1
-        dbra    d0,.m
+        bset    #6,40(a1)
+.m1:
+        bclr    #6,80(a1)
+        tst.b   80(a0)
+        bpl.s   .m2
+        bset    #6,80(a1)
+.m2:
+        bclr    #6,120(a1)
+        tst.b   120(a0)
+        bpl.s   .m3
+        bset    #6,120(a1)
+.m3:
+        bclr    #6,160(a1)
+        tst.b   160(a0)
+        bpl.s   .m4
+        bset    #6,160(a1)
+.m4:
+        bclr    #6,200(a1)
+        tst.b   200(a0)
+        bpl.s   .m5
+        bset    #6,200(a1)
+.m5:
         lea     s_pis(a5),a6
         moveq   #17,d7
 .f:     tst.b   (a6)
-        bpl.s   .f1
-        lea     s_cola+720-140(a5),a0
-        cmpa.l  a0,a2
-        bcs.s   .f2
-        bsr     vuelca_fm
-        lea     s_cola(a5),a2
-.f2:    bsr     fm
+        bmi.s   .viva
 .f1:    lea     TPIS(a6),a6
         dbra    d7,.f
+        bra.s   .fp
+        ; casi siempre la nota sigue igual: ni envolvente, ni deslizamientos, ni volumen nuevo
+.viva:  moveq   #2,d0
+        cmp.b   DU(a6),d0
+        bcc.s   .ent
+        tst.b   CA(a6)
+        bmi.s   .ent
+        tst.b   EN(a6)
+        bne.s   .ent
+        btst    #1,(a6)
+        bne.s   .ent
+        moveq   #$7f,d3
+        and.b   VO(a6),d3
+        cmpi.b  #10,PR(a6)
+        bcc.s   .vo
+        add.b   s_fade(a5),d3
+.vo:    cmp.b   UV(a6),d3
+        bne.s   .ent
+        subq.b  #1,DU(a6)
+        lea     TPIS(a6),a6
+        dbra    d7,.f
+        bra.s   .fp
+.ent:   lea     s_cola+716-140(a5),a0
+        cmpa.l  a0,a2
+        bcs.s   .cab
+        bsr     vuelca_fm
+        lea     s_cola(a5),a2
+.cab:   bsr     fm
+        bra.s   .f1
+.fp:
         moveq   #7,d7
 .p:     tst.b   (a6)
-        bpl.s   .p1
-        bsr     pcm
+        bmi.s   .p2
 .p1:    lea     TPIS(a6),a6
         dbra    d7,.p
+        bra.s   .com
+.p2:    bsr     pcm
+        bra.s   .p1
+.com:
         ; compas
         tst.b   s_c1(a5)
         beq.s   .c2
@@ -414,17 +477,21 @@ calla:  movem.l d0-d2/a0/a6,-(sp)
 
 ; ---------------------------------------------------------------- escritura de la FM
 ; d2 = canal (0-4), d1 = registro del canal 1, d0 = valor
-wfm:    movem.w d1/d2,-(sp)
-        cmpi.w  #3,d2
+wfm:    cmpi.w  #3,d2
         bcc.s   .b
         clr.b   (a2)+
-        bra.s   .c
-.b:     move.b  #2,(a2)+
-        subq.w  #3,d2
-.c:     add.b   d2,d1
+        add.b   d2,d1
         move.b  d1,(a2)+
         move.b  d0,(a2)+
-        movem.w (sp)+,d1/d2
+        sub.b   d2,d1
+        rts
+.b:     move.b  #2,(a2)+
+        add.b   d2,d1
+        subq.b  #3,d1
+        move.b  d1,(a2)+
+        move.b  d0,(a2)+
+        addq.b  #3,d1
+        sub.b   d2,d1
         rts
 tecla0: move.l  d0,-(sp)                ; suelta la tecla del canal d2
         moveq   #0,d0
@@ -454,43 +521,52 @@ corta1: movem.l d0/d1,-(sp)
         rts
 ; a la RAM del Z80 de 8 en 8 para no parar el DAC
 vuelca_fm:
-        movem.l a3/a6,-(sp)
-        lea     Z_REG,a3
-        lea     Z_VAL,a6
         lea     s_cola(a5),a0
-        move.l  a2,d1
-        sub.l   a0,d1
-        divu    #3,d1                   ; escrituras
-        lea     Z_PUE,a1
         moveq   #0,d0
-        bus
-        move.b  Z_ESC,d0
         move.b  s_modo(a5),d2
         ori.b   #$15,d2
+        cmpa.l  a0,a2
+        bne.s   .hay
+        cmp.b   s_modz(a5),d2
+        beq     .nada
+.hay:   move.b  d2,s_modz(a5)
+        movem.l a3/a6,-(sp)
+        bus
+        move.b  Z_ESC,d0
         move.b  d2,Z_MODO
-.l:     tst.w   d1
+.l:     cmpa.l  a0,a2
         beq.s   .fin
         move.b  Z_LEE,d2                ; sitio: 255-(esc-lee)
         sub.b   d0,d2
         subq.b  #1,d2
         cmpi.b  #8,d2
         bcs.s   .esp
+        lea     Z_PUE,a1
+        adda.w  d0,a1
+        lea     Z_REG-Z_PUE(a1),a3
+        lea     Z_VAL-Z_PUE(a1),a6
         moveq   #7,d2
-.w:     move.b  (a0)+,(a1,d0.w)
-        move.b  (a0)+,(a3,d0.w)
-        move.b  (a0)+,(a6,d0.w)
+        cmpi.w  #248,d0
+        bls.s   .w
+        move.w  #255,d2                 ; el anillo da la vuelta: hasta el borde
+        sub.w   d0,d2
+.w:     move.b  (a0)+,(a1)+
+        move.b  (a0)+,(a3)+
+        move.b  (a0)+,(a6)+
         addq.b  #1,d0
-        subq.w  #1,d1
+        cmpa.l  a0,a2
         dbeq    d2,.w
         move.b  d0,Z_ESC
+        cmpa.l  a0,a2
+        beq.s   .fin
 .esp:   suelta
         moveq   #12,d2
 .d:     dbra    d2,.d
         bus
         bra.s   .l
 .fin:   suelta
-        lea     s_cola(a5),a2
         movem.l (sp)+,a3/a6
+.nada:  lea     s_cola(a5),a2
         rts
 
 ; ---------------------------------------------------------------- pista FM
@@ -498,6 +574,13 @@ fm:     subq.b  #1,DU(a6)
         beq.s   .ev
         cmpi.b  #1,DU(a6)
         beq     manda
+        move.b  VO(a6),d3
+        andi.b  #$7f,d3
+        cmpi.b  #10,PR(a6)
+        bcc.s   .v1
+        add.b   s_fade(a5),d3
+.v1:    cmp.b   UV(a6),d3
+        beq     cola
         bsr     p_vol
         bra     cola
 .ev:    btst    #4,(a6)
@@ -568,7 +651,10 @@ micanal:btst    #6,(a6)
         move.b  PH(a6),d2
         bmi.s   .no
         move.w  d2,d1
-        mulu    #TCAN,d1
+        add.w   d1,d1
+        add.w   d1,d1
+        add.w   d2,d1
+        add.w   d1,d1
         lea     s_can(a5),a0
         adda.w  d1,a0
         tst.b   PH(a6)
@@ -640,6 +726,7 @@ reparte:moveq   #0,d6
         st      cREL(a0)
         clr.b   cON(a0)
 .t2:    clr.w   cFRE(a0)
+        move.w  #-1,UT(a6)
         moveq   #1,d6
 .r:     rts
 .ya:    move.b  PH(a6),d2
@@ -675,10 +762,14 @@ micanal2:move.w d2,d1
         rts
 
 ; d0.w = tono (nota.fraccion)
-p_tono: movem.l d0-d4/a0,-(sp)
+p_tono: cmp.w   UT(a6),d0
+        bne.s   .cam
+        rts
+.cam:   movem.l d0-d4/a0,-(sp)
         move.w  d0,d3
         bsr     micanal
         bmi.s   .r
+        move.w  d3,UT(a6)
         btst    #6,CA(a6)
         bne.s   .esp
         cmpi.w  #2,d2
@@ -698,7 +789,8 @@ p_tono: movem.l d0-d4/a0,-(sp)
         subq.b  #4,d1
         move.b  d3,d0
         bra     wfm
-.esp:   move.b  #$40,s_modo(a5)
+.esp:   move.w  #-1,UT(a6)
+        move.b  #$40,s_modo(a5)
         clr.w   cFRE(a0)
         move.w  d3,d4
         moveq   #-$53,d1                ; $AD con canal 0
@@ -991,6 +1083,7 @@ m_vsl:  move.b  (a3)+,VO(a6)
         bset    #7,CA(a6)
         rts
 m_esp:  bset    #6,CA(a6)
+        move.w  #-1,UT(a6)
         move.b  (a3)+,DT(a6)
         move.b  (a3)+,DT+1(a6)
         move.b  (a3)+,DT+2(a6)
@@ -1183,16 +1276,12 @@ nivel:  cmpi.b  #1,PR(a6)
 n_r:    rts
 
 ; ---------------------------------------------------------------- mezcla: el anillo del Z80 se mantiene 192-224 muestras por delante
-mezcla: moveq   #2,d0
-        lea     s_voz(a5),a0
-        moveq   #0,d1
-.a:     or.w    vN(a0),d1
-        lea     TVOZ(a0),a0
-        dbra    d0,.a
-        tst.w   d1
+mezcla: move.w  s_voz+vN(a5),d1
+        or.w    s_voz+TVOZ+vN(a5),d1
+        or.w    s_voz+2*TVOZ+vN(a5),d1
         beq.s   .cal
         tst.b   s_hueco(a5)
-        bne.s   .viva
+        bne.s   .cal
         moveq   #0,d0                   ; estaba en silencio: se empieza justo detras de lo que suena
         bus
         move.b  Z_POS,d0
@@ -1200,53 +1289,84 @@ mezcla: moveq   #2,d0
         addi.b  #48,d0
         andi.b  #$e0,d0
         move.b  d0,s_ll(a5)
-.viva:  move.b  #9,s_hueco(a5)
+        st      s_hueco(a5)
 .cal:   tst.b   s_hueco(a5)
         beq     .fin
         lea     -32(sp),sp
-.otro:  bus
-        move.b  Z_POS,d0
+        bus
+        move.b  Z_POS,d5
         suelta
-        move.b  s_ll(a5),d1
-        sub.b   d0,d1
+.otro:  move.b  s_ll(a5),d1
+        sub.b   d5,d1
         cmpi.b  #192,d1
         bhi     .sale
-        moveq   #2,d7                   ; 32 muestras
-        lea     s_voz(a5),a6
-        moveq   #0,d6                   ; la primera voz se copia y las demas se suman
-.v:     tst.w   vN(a6)
-        beq.s   .v1
-        bsr     decodifica
-.v1:    lea     TVOZ(a6),a6
-        dbra    d7,.v
-        tst.w   d6
-        bne.s   .son
-        movea.l sp,a1
-        moveq   #7,d0
-        moveq   #0,d1
-.z:     move.l  d1,(a1)+
-        dbra    d0,.z
-        subq.b  #1,s_hueco(a5)
-        beq.s   .sale
-.son:   lea     Z_PCM,a1
+        lea     s_z(a5),a4
+        lea     Z_PCM,a3
         moveq   #0,d0
         move.b  s_ll(a5),d0
-        adda.w  d0,a1
-        addi.b  #32,s_ll(a5)
-        movea.l sp,a0
-        moveq   #1,d0
-.m:     bus
-        rept    16
-        move.b  (a0)+,(a1)+
-        endr
-        suelta
-        dbra    d0,.m
-        bra     .otro
+        rol.b   #1,d0                   ; pares las 128 primeras, impares las demas: asi movep las escribe de 4 en 4
+        adda.w  d0,a3
+        lea     s_voz(a5),a6
+        moveq   #0,d6                   ; algo que escribir?
+        tst.w   vN(a6)
+        bne.s   .t0
+        tst.b   (a4)
+        beq.s   .n0
+.t0:    bsr.s   .voz
+.n0:    addq.l  #1,a4
+        lea     TVOZ(a6),a6
+        lea     $500(a3),a3
+        tst.w   vN(a6)
+        bne.s   .t1
+        tst.b   (a4)
+        beq.s   .n1
+.t1:    bsr.s   .voz
+.n1:    addq.l  #1,a4
+        lea     TVOZ(a6),a6
+        lea     $100(a3),a3
+        tst.w   vN(a6)
+        bne.s   .t2
+        tst.b   (a4)
+        beq.s   .n2
+.t2:    bsr.s   .voz
+.n2:    addi.b  #32,s_ll(a5)
+        tst.w   d6
+        bne.s   .otro
+        clr.b   s_hueco(a5)
 .sale:  lea     32(sp),sp
+        lea     s_sec,a4
 .fin:   rts
-; un bloque de la voz a6 en 4(sp)
-decodifica:
+.voz:   moveq   #1,d6
+        tst.w   vN(a6)
+        bne.s   .son
+        subq.b  #1,(a4)                 ; se acabo: su anillo se va dejando a cero
+        lea     ceros(pc),a0
+        bra.s   .cop
+.son:   move.b  #8,(a4)
         lea     4(sp),a1
+        bsr.s   decodifica
+.cop:   bus
+        move.l  (a0)+,d0
+        movep.l d0,0(a3)
+        move.l  (a0)+,d0
+        movep.l d0,8(a3)
+        move.l  (a0)+,d0
+        movep.l d0,16(a3)
+        move.l  (a0)+,d0
+        movep.l d0,24(a3)
+        move.l  (a0)+,d0
+        movep.l d0,32(a3)
+        move.l  (a0)+,d0
+        movep.l d0,40(a3)
+        move.l  (a0)+,d0
+        movep.l d0,48(a3)
+        move.l  (a0)+,d0
+        movep.l d0,56(a3)
+        suelta
+        rts
+ceros:  dc.l    0,0,0,0,0,0,0,0
+; el siguiente bloque de la voz a6 -> a0 (se deja en a1 si hay que calcularlo)
+decodifica:
         movea.l vPTR(a6),a0
         moveq   #0,d0
         move.b  (a0)+,d0
@@ -1257,170 +1377,54 @@ decodifica:
         lsl.w   #8,d0
         lea     d_dif,a2
         adda.w  d0,a2
-        lea     d_niv,a3
-        adda.w  vNIV(a6),a3
+        lea     d_niv,a5
+        adda.w  vNIV(a6),a5
         moveq   #0,d3
         move.w  vY(a6),d3
-        tst.w   d6
-        bne     .suma
+        move.l  a1,-(sp)
         rept    16
         moveq   #0,d0
         move.b  (a0)+,d0
         add.w   d0,d0
         add.b   (a2,d0.w),d3
-        move.b  (a3,d3.w),(a1)+
+        move.b  (a5,d3.w),(a1)+
         add.b   1(a2,d0.w),d3
-        move.b  (a3,d3.w),(a1)+
+        move.b  (a5,d3.w),(a1)+
         endr
-.ya:    moveq   #1,d6
-.muda:  move.l  a0,vPTR(a6)
         move.w  d3,vY(a6)
+        move.l  a0,d2
+.sig:   movea.l (sp)+,a0
+        lea     S_RAM,a5
+.muda:  move.l  d2,vPTR(a6)
         subq.w  #1,vN(a6)
         bne.s   .q
-        movea.l vSIG(a6),a0
-        cmpi.b  #-1,(a0)
+        movea.l vSIG(a6),a1
+        cmpi.b  #-1,(a1)
         bne.s   .q
-        move.w  2(a0),vN(a6)
-        move.l  4(a0),vPTR(a6)
+        move.w  2(a1),vN(a6)
+        move.l  4(a1),vPTR(a6)
         addq.l  #8,vSIG(a6)
 .q:     rts
-.suma:  moveq   #7,d4
-.l:
-        moveq   #0,d0
-        move.b  (a0)+,d0
-        add.w   d0,d0
-        add.b   (a2,d0.w),d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .c1
-.d1:    move.b  d1,(a1)+
-        add.b   1(a2,d0.w),d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .c2
-.d2:    move.b  d1,(a1)+
-        moveq   #0,d0
-        move.b  (a0)+,d0
-        add.w   d0,d0
-        add.b   (a2,d0.w),d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .c3
-.d3:    move.b  d1,(a1)+
-        add.b   1(a2,d0.w),d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .c4
-.d4:    move.b  d1,(a1)+
-        dbra    d4,.l
-        bra     .ya
-.c1:    bsr     .tope
-        bra.s   .d1
-.c2:    bsr     .tope
-        bra.s   .d2
-.c3:    bsr     .tope
-        bra.s   .d3
-.c4:    bsr     .tope
-        bra.s   .d4
 ; sin comprimir
 .cruda: addq.l  #1,a0
+        move.l  a0,d2
+        addi.l  #32,d2
         move.w  vNIV(a6),d0
-        beq     .igual
+        beq.s   .muda                   ; a todo volumen: tal cual desde la ROM
         cmpi.w  #31*256,d0              ; ni se oye
         beq     .calla
-        lea     d_niv,a3
-        adda.w  d0,a3
+        lea     d_niv,a5
+        adda.w  d0,a5
         moveq   #0,d3
-        tst.w   d6
-        bne     .nsum
+        move.l  a1,-(sp)
         rept    32
         move.b  (a0)+,d3
-        move.b  (a3,d3.w),(a1)+
+        move.b  (a5,d3.w),(a1)+
         endr
-        bra     .ya
+        bra     .sig
 .calla16:
-        moveq   #0,d3
-        lea     16(a0),a0
+        clr.w   vY(a6)
+        move.l  a0,d2
+        addi.l  #16,d2
+.calla: lea     ceros(pc),a0
         bra     .muda
-.calla: lea     32(a0),a0
-        bra     .muda
-.igual: tst.w   d6
-        bne.s   .isum
-        rept    8
-        move.l  (a0)+,(a1)+
-        endr
-        bra     .ya
-.isum:  moveq   #7,d4
-.i:
-        move.b  (a0)+,d1
-        add.b   (a1),d1
-        bvs.s   .ic0
-.id0:   move.b  d1,(a1)+
-        move.b  (a0)+,d1
-        add.b   (a1),d1
-        bvs.s   .ic1
-.id1:   move.b  d1,(a1)+
-        move.b  (a0)+,d1
-        add.b   (a1),d1
-        bvs.s   .ic2
-.id2:   move.b  d1,(a1)+
-        move.b  (a0)+,d1
-        add.b   (a1),d1
-        bvs.s   .ic3
-.id3:   move.b  d1,(a1)+
-        dbra    d4,.i
-        bra     .ya
-.ic0:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .id0
-.ic1:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .id1
-.ic2:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .id2
-.ic3:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .id3
-.nsum:  moveq   #7,d4
-.n:
-        move.b  (a0)+,d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .nc0
-.nd0:   move.b  d1,(a1)+
-        move.b  (a0)+,d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .nc1
-.nd1:   move.b  d1,(a1)+
-        move.b  (a0)+,d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .nc2
-.nd2:   move.b  d1,(a1)+
-        move.b  (a0)+,d3
-        move.b  (a3,d3.w),d1
-        add.b   (a1),d1
-        bvs.s   .nc3
-.nd3:   move.b  d1,(a1)+
-        dbra    d4,.n
-        bra     .ya
-.nc0:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .nd0
-.nc1:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .nd1
-.nc2:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .nd2
-.nc3:   smi     d1                      ; se pasa: al tope del signo contrario al que ha salido
-        addi.b  #$80,d1
-        bra.s   .nd3
-.tope:  tst.b   d1
-        bpl.s   .t
-        moveq   #$7f,d1
-        rts
-.t:     moveq   #-$80,d1
-        rts

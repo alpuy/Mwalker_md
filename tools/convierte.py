@@ -6,7 +6,8 @@ import cuadros,colores
 from fondos import *
 ESC=[0x03,0x01,0x65,0x02,0x03,0x04,0x46,0x43,0x62,0x04]
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*v)
-MAXSPR=2146000                                 # octetos para los dibujos de los sprites
+MAXSPR=2135000                                 # octetos para los dibujos de los sprites
+NM=6;GM=[0,4,5]                                # momentos: 0, 4 y 5 el juego en la primera, segunda y tercera fase de la ronda; 1 vinetas; 2 mapa; 3 paso de las vinetas al juego
 PVDP=[(0,1,2)]*9+[(1,)]*2+[(3,)]*3        # paletas de cada cuadro del VDP
 def lee_usos(f):
     fo=collections.defaultdict(set);so=set();cu=collections.defaultdict(dict)
@@ -19,10 +20,10 @@ def lee_usos(f):
         elif t[0]=='sombra':so=set(ran(t[3:]))
         elif t[0]=='cuadros':cu[(int(t[1]),int(t[2]))]={int(a):int(b) for a,b in(x.split(':') for x in t[3:])}
     return fo,so,cu
-def lee_pesos(d):
+def lee_pesos(d,f="/pesos.txt"):
     """lo medido en pantalla: (escena, t|s, paleta) -> peso de cada color, con lo pequeno y lo breve algo realzados"""
     o={}
-    for l in open(d+'/pesos.txt'):
+    for l in open(d+f):
         t=l.split()
         if t[0]=='#':continue
         v=np.array(t[5:],float)
@@ -32,6 +33,30 @@ def lee_pesos(d):
 def tile4(px):
     """(n,8,8) de 0-15 -> octetos"""
     p=np.asarray(px,'u1');return (p[:,:,0::2]<<4|p[:,:,1::2]).astype('u1').reshape(len(p),32)
+MAXT=4543                                       # R_RAN llega hasta R_REF: 4544 tiles por escena, contando el vacio
+def cabe(T,maps,CF):
+    """si una escena pasa de MAXT tiles, une los que se ven casi igual en todas las fases de la ronda"""
+    n=len(T);sobra=n-MAXT
+    if sobra<=0:return T,maps,0
+    ln=np.full(n,-1)
+    for M in maps:
+        for v in np.unique(M):
+            i=int(v)&0x1fff;l=int(v)>>13&3;ln[i]=l if ln[i] in(-1,l) else 9
+    b=np.frombuffer(b''.join(T),'u1').reshape(n,32);px=np.stack([b>>4,b&15],2).reshape(n,64);par=[]
+    for l in range(4):
+        I=np.flatnonzero(ln==l);I=I[I>0]
+        if len(I)<2:continue
+        pal=np.concatenate([np.full((len(CF),1,3),0.),CF[:,l]],1)*colores.P3;V=pal[:,px[I]].transpose(1,0,2,3).reshape(len(I),-1)
+        V=np.concatenate([V,(px[I]==0)*2000.],1).astype('f4');q=(V**2).sum(1);D=q[:,None]+q[None]-2*V@V.T;D[np.tril_indices(len(I))]=1e18
+        o=np.argpartition(D.ravel(),min(sobra*8,D.size-1))[:sobra*8]
+        par+=[(max(0.,float(D.flat[x])),int(I[x//len(I)]),int(I[x%len(I)])) for x in o]
+    al={};dest=set();peor=0
+    for d,i,j in sorted(par):
+        if len(al)==sobra:break
+        if i in al or j in al or j in dest:continue
+        al[j]=i;dest.add(i);peor=d
+    q=np.cumsum([x not in al for x in range(n)])-1;m=np.array([q[al.get(x,x)] for x in range(n)])
+    return [t for x,t in enumerate(T) if x not in al],[((M&0xe000)|m[M&0x1fff]).astype('u2') for M in maps],(peor/64/len(CF))**.5
 class Datos:
     """bloques de la ROM con alineacion y sin cruzar 128 K cuando hace falta"""
     def __init__(s,base):s.base=base;s.b=bytearray();s.sym={};s.ya={}
@@ -49,7 +74,7 @@ class Datos:
         if n:s.sym[n]=a
         return a
 def convierte(dirb,usos,base,log=print):
-    B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);PE,PAR,PARC=lee_pesos(os.path.dirname(usos));lis=listas(B);pool=Pool()
+    B=Placa(dirb);r=B.r;fo,so,cu=lee_usos(usos);PE,PAR,PARC=lee_pesos(os.path.dirname(usos));PF=lee_pesos(os.path.dirname(usos),'/pesos_fase.txt')[0];lis=listas(B);pool=Pool()
     F,D=cuadros.todos(r,open(dirb+'/sprites.bin','rb').read());nF=len(F)
     PS=lambda p:np.array([rgb(B.W(0x593a4+p*28+i*2)) for i in range(14)])
     hist=[np.bincount(D[k][1].ravel(),minlength=16)[1:15].astype(float) for k in F]
@@ -127,34 +152,34 @@ def convierte(dirb,usos,base,log=print):
             if k<5:break
             for c in cod[q]:h[c>>6&127]+=.25*np.bincount(px(c).ravel(),minlength=8)*(np.arange(8)>0 if q==0 else 1)
         if k<5:
-            hs=h.sum();h=h/hs*.05;X=[];Wt=[];gr=[];per=[];Q=[];IM=(1,.1,.1,.05);su=[suma(k,m,'ts') for m in range(4)]
+            hs=h.sum();h=h/hs*.05;X=[];Wt=[];gr=[];per=[];Q=[];IM=(1,.1,.1,.05,1,1);su=[sum(v.sum() for (z,y,q,p),v in PF.items() if z==k and y==m) or 1 for m in range(NM)]
             for p in range(128):
-                hay=any(c>>6&127==p for c in cod[0]|cod[1]);w=np.zeros((8,4))
-                for m in range(4):
-                    if (k,m,'t',p) in PE:w[:,m]=PE[(k,m,'t',p)]/su[m]*IM[m]
+                hay=any(c>>6&127==p for c in cod[0]|cod[1]);w=np.zeros((8,NM))
+                for m in range(NM):
+                    if (k,m,'t',p) in PF:w[:,m]=PF[(k,m,'t',p)]/su[m]*IM[m]
                 if not hay:continue
-                m=int(w.sum(0).argmax()) if w[:,1:].sum() and not w[:,0].sum() else 0;w[:,m]+=h[p]+1e-7
+                m=[int(w.sum(0).argmax())] if w[:,1:4].sum() and not w[:,GM].sum() else GM;w[:,m]+=(h[p]*.3+1e-7)[:,None]
                 for x,y in zip(P[p],w):X.append(rgb(x));Wt.append(y);gr.append(len(Q))
-                per.append([0,1] if w[:,0].sum()>1e-5 or not w[:,1:].sum() else [0,1,2,3]);Q.append(('t',p))      # en juego, solo en las lineas que siguen los fundidos
+                per.append([0,1] if w[:,GM].sum()>1e-5 or not w[:,1:4].sum() else [0,1,2,3]);Q.append(('t',p))      # en juego, solo en las lineas que siguen los fundidos
             t=sum(x.sum() for x in gs[k].values()) or 1
             for p,wt in gs[k].items():
                 if p in com or not wt.sum():continue
-                w=np.zeros((14,4))
-                for m in range(4):
-                    if (k,m,'s',p) in PE:w[:,m]=PE[(k,m,'s',p)]/su[m]*IM[m]*1.5
-                if not w.any():w[:,0]=wt/t*.08
+                w=np.zeros((14,NM))
+                for m in range(NM):
+                    if (k,m,'s',p) in PF:w[:,m]=PF[(k,m,'s',p)]/su[m]*IM[m]*1.5
+                if not w.any():w[:,GM]=(wt/t*.05)[:,None]
                 for x,y in zip(PS(p),w):X.append(x);Wt.append(y);gr.append(len(Q))
                 per.append([0,1,2,3]);Q.append(('s',p))
-            F_=np.full((4,4,15,3),np.nan)
-            for m in range(4):
-                z=ocu[k,m] if m else np.ones((2,15),bool);F_[m,2:][z]=CL[k,m][z]
+            F_=np.full((NM,4,15,3),np.nan)
+            for m in range(NM):
+                q=0 if m in GM else m;z=ocu[k,m] if q else np.ones((2,15),bool);F_[m,2:][z]=CL[k,q][z]
             X=np.array(X,float);Wt=np.array(Wt);gr=np.array(gr)
-            e,CF,ln_,sl_=min(pool.map(colores.conjuntas,[(X,Wt,gr,per,4,s_,F_) for s_ in range(32)],1),key=lambda x:x[0]);LN=CF[0];desc=[]
-            for m in range(4):
+            e,CF,ln_,sl_=min(pool.map(colores.conjuntas,[(X,Wt,gr,per,4,s_,F_) for s_ in range(64)],1),key=lambda x:x[0]);LN=CF[0];desc=[]
+            for m in range(NM):
                 for ln in range(4):
                     for i in range(15):
                         cl=CF[m,ln,i];co=0x8000|md(cl)
-                        if m or ln<2:                              # en el juego cada color sigue a una entrada de la paleta original (fundidos y ciclos)
+                        if m not in GM or ln<2:                              # en el juego cada color sigue a una entrada de la paleta original (fundidos y ciclos)
                             z=np.flatnonzero((ln_[gr]==ln)&(sl_==i)&(Wt[:,m]>1e-6));z=[x for x in z if Q[gr[x]][0]=='t']
                             if z:
                                 d=colores.dist(cl[None],X[z])[0];ww=Wt[z,m];y=int((d-ww/ww.max()*1500).argmin());x=z[y]
@@ -196,7 +221,6 @@ def convierte(dirb,usos,base,log=print):
                     else:desc.append(cand[j][0]);LN[ln][i]=demd(md(E[j]))
             LI.append(li)
             for ln in range(li,4):desc+=[0x8000|md(c) for c in LN[ln]]
-            desc=desc*4
         LNS.append([np.array(x) for x in LN])
         asig=lambda C,ln:colores.dist(np.asarray(C,float),LN[ln]).argmin(1)+1
         if k>4:lin={q:int(a[i]) for i,q in enumerate(Q)}
@@ -213,7 +237,11 @@ def convierte(dirb,usos,base,log=print):
                 d=tile4(lut[px(c)][None])[0].tobytes()
                 if d not in ti:ti[d]=len(T);T.append(d)
                 M[c]=ti[d]|(ln<<13|par<<15 if ti[d] else 0)
-            maps.append(S.pon(M.astype('>u2').tobytes()) if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
+            maps.append(M if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
+        if k<5:
+            T,maps,peor=cabe(T,maps,CF[GM]);maps=[S.pon(M.astype('>u2').tobytes()) for M in maps]
+            if peor:log('escena %d: tiles casi iguales fundidos hasta caber en R_RAN, el peor con error %.1f por pixel'%(k,peor))
+        assert len(T)<=MAXT
         for p in gs[k]:
             if k<5 and gs[k][p].sum() and ('s',p) in casi:spal[(k,p)]=(lin[('s',p)],tuple(int(x) for x in casi[('s',p)]))
             elif k<5:pass
@@ -222,7 +250,7 @@ def convierte(dirb,usos,base,log=print):
         for c in range(8):
             C=np.array([rgb(x) for x in P[c]]);ln=3;l=asig(C,ln) if (k,c) not in TXL else np.array(TXL[(k,c)]);l[0]=0;l=[*l,*l];tl.append(ln<<13)
             tx+=bytes(int(l[i>>4])<<4|int(l[i&15]) for i in range(256))
-        at=S.pon(b''.join(T),dma=False,al=32);cr=S.pon(W(*[x if x&0x8000 else x*2 for x in desc]))      # cuatro juegos de 60: juego, vinetas, mapa, paso
+        at=S.pon(b''.join(T),dma=False,al=32);cr=S.pon(W(*[x if x&0x8000 else x*2 for x in desc]))      # rondas: un juego de 60 por momento
         esc.append([at,maps,cr,S.pon(tx),S.pon(W(*tl)),len(T)])
         if k>4:eb=sum((colores.dist(G[i][0],LN[a[i]]).min(1)*G[i][1]).sum() for i in range(len(G)) if Q[i][0]=='t')
         log('escena %d: %d tiles, error de fondo %.1f'%(k,len(T),eb**.5))

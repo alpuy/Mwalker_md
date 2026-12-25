@@ -35,6 +35,7 @@ R_CSEL  equ $ffffbd38           ; cuadro en que se uso
 R_CTRO  equ $ffffbd60           ; dueno de cada trozo
 R_APR   equ $ffffbdbc           ; octeto: refrescos que se le han ido al juego hace poco
 R_MODO  equ $ffffbdbd           ; octeto: >0 se dibuja uno de cada dos; baja cuando sobra tiempo
+R_SIN   equ $ffff5f67           ; octeto: este paso no se va a dibujar (se decide al empezarlo, en espera; no se preparan sus listas)
 R_OCI   equ $ffffbdbe           ; vueltas de espera desde el ultimo dibujo (58 ciclos cada una)
 R_BCOL  equ $ffffbdc0           ; columnas para la VRAM (4)
 R_SUC   equ $ffffbec0           ; filas cambiadas: 16 pantallas x 2 planos
@@ -43,8 +44,11 @@ R_IO    equ $ffffbf80           ; puertos $E400xx
 R_BUF   equ $ffffbfa0           ; linea o columna de codigos (hasta 48)
 NENT    equ 40
 NOCI    equ 600
+R_GUA   equ $ffff5ff8           ; filas ya fuera de la ventana que se conservan porque la misma pantalla da la vuelta (un bit por fila, A y B)
 R_ULT   equ $ffff5f68           ; ultimo cuadro que se vio en cada ficha
-NULT    equ 76
+NULT    equ 69
+R_ZCL   equ $ffff5ff2           ; ultima clave de zonas ($E118) y su tabla
+R_ZTA   equ $ffff5ff4
         rsreset
 v_cola  rs.w 1                  ; direccion del siguiente envio
 v_ncol  rs.w 1
@@ -337,21 +341,33 @@ espera: move.b  #1,R_V+v_esp.w
         jmp     $1d0a
 .ir:    clr.b   R_V+v_esp.w
         clr.w   $ffffe02c.w
+        ; el paso que empieza, se dibujara? En las escenas cargadas uno de cada dos, o de cada tres si se debe mucho
+        tst.b   R_MODO.w
+        beq.s   .todo
+        cmpi.b  #1,$ffffe037.w
+        bne.s   .todo
+        tst.b   R_V+v_sal.w
+        beq.s   .no
+        cmpi.b  #3,R_V+v_sal.w
+        bcc.s   .todo
+        cmpi.b  #2,R_V+v_pend.w         ; aqui ya va descontado este paso: con 2 mas esta a punto de frenarse
+        bcs.s   .todo
+.no:    st      R_SIN
+        rts
+.todo:  clr.b   R_SIN
         rts
 
 ; el juego llega aqui ($1E1C) con los registros de desplazamiento y la lista de sprites del cuadro ya puestos
 e_prep: move.b  #1,R_V+v_paso.w
         tst.b   R_V+v_esp.w
         bne.s   .e0
-        tst.b   R_MODO.w                ; en mitad de un paso: se repite la lista de antes, si es que esta completa
-        beq     .e5
-        tst.b   R_V+v_sal.w
+        tst.b   R_SIN                   ; en mitad de un paso: se repite la lista de antes, si es que esta completa
+        bne     .e5
+        tst.b   R_MODO.w
         beq     .e5
         bsr     prep_sin
         jmp     $1e50
-.e0:    tst.b   R_V+v_sal.w
-        bne.s   .e1
-        tst.b   R_MODO.w                ; escena cargada: uno si y uno no (g_dib y g_vuelca cuentan con ello)
+.e0:    tst.b   R_SIN
         beq.s   .e1
         cmpi.b  #1,$ffffe037.w
         beq.s   .salta
@@ -363,15 +379,12 @@ e_prep: move.b  #1,R_V+v_paso.w
         beq.s   .dib
         tst.w   R_V+v_hecho.w           ; lo ultimo preparado aun no ha subido
         bne.s   .salta
-        cmpi.b  #2,R_V+v_sal.w
+        cmpi.b  #3,R_V+v_sal.w
         bcc.s   .dib
         tst.b   R_V+v_pend.w
         beq.s   .dib
         tst.b   R_MODO.w
-        beq.s   .e4
-        cmpi.b  #2,R_V+v_pend.w
-        bcs.s   .dib
-        bra.s   .salta
+        bne.s   .dib
         ; se debe mas de un paso: primero se pone al dia, y si pasa a menudo se dibuja la mitad
 .e4:    addq.b  #8,R_APR.w
         cmpi.b  #40,R_APR.w
@@ -1203,7 +1216,8 @@ fondo:  btst    #1,$ffffe088.w
 .q1:    btst    #8,d5
         beq.s   .q2
         addq.w  #8,d6
-.q2:    move.w  v_reg(a1,d7.w),d4
+.q2:    bsr     suelta_gua
+        move.w  v_reg(a1,d7.w),d4
         move.w  d3,v_reg(a1,d7.w)
         lsr.w   d6,d4
         lsr.w   d6,d3
@@ -1226,9 +1240,20 @@ fondo:  btst    #1,$ffffe088.w
         sub.w   v_fila(a1,d7.w),d3
         addi.w  #32,d3
         andi.w  #63,d3
-        subi.w  #29,d3
-        cmpi.w  #8,d3
+        subi.w  #20,d3                  ; hasta 12 filas sale mejor por filas (mueve)
+        cmpi.w  #25,d3
         bcs.s   .s2
+        bsr     iguales                 ; el desplazamiento da la vuelta a los 256 puntos: es la misma pantalla
+        bne.s   .s3
+        move.w  d2,d3
+        sub.w   v_fila(a1,d7.w),d3
+        andi.w  #63,d3
+        subi.w  #20,d3
+        cmpi.w  #25,d3
+        bcc.s   .s3
+        eori.w  #32,v_fila(a1,d7.w)
+        bra.s   .s2
+.s3:
         move.w  #1,v_camb(a1,d7.w)
 .s2:    addq.w  #2,d7
         cmpi.w  #4,d7
@@ -1245,8 +1270,24 @@ fondo:  btst    #1,$ffffe088.w
         beq.s   .mt
         addq.l  #2,sp                   ; no caben los tiles viejos y los nuevos a la vez
         bra     redibuja
-.mn:    bsr     mueve
-        bsr     sucias
+.mn:    move.w  v_wy(a1,d7.w),d0
+        lsr.w   #3,d0
+        sub.w   v_fila(a1,d7.w),d0
+        addq.w  #4,d0
+        andi.w  #63,d0
+        cmpi.w  #9,d0
+        bcs.s   .poco
+        move.w  #1,R_V+v_inm.w          ; muchas filas de golpe (ascensor): tiles sueltos y la tabla entera al final
+        clr.w   R_V+v_nue.w
+        clr.w   R_V+v_t2.w
+        bsr     mueve
+        clr.w   R_V+v_inm.w
+        tst.w   R_V+v_t2.w
+        beq.s   .muc
+        bsr     tabla
+        bra.s   .muc
+.poco:  bsr     mueve
+.muc:   bsr     sucias
 .mt:    move.w  (sp)+,d7
         addq.w  #2,d7
         cmpi.w  #4,d7
@@ -1296,6 +1337,7 @@ rebasa: movem.l d0-d6/a0/a2,-(sp)
         bsr.s   .esq
         moveq   #0,d0
         bsr.s   .esq
+        bsr     suelta_gua
         move.w  d4,v_colu(a1,d7.w)
         move.w  d5,v_fila(a1,d7.w)
         move.w  d3,v_reg(a1,d7.w)
@@ -1341,7 +1383,7 @@ rebasa: movem.l d0-d6/a0/a2,-(sp)
 
 ; el plano d7 pasa a ensenar otra cosa: se redibuja sin apagar la pantalla, aprovechando los tiles comunes
 ; -> d0 distinto de 0 si falto sitio
-cambia: lea     R_V.w,a1
+cambia: bsr     suelta_gua
         clr.w   v_camb(a1,d7.w)
         move.w  R_V+v_falta.w,-(sp)
         clr.w   R_V+v_nue.w
@@ -1384,8 +1426,14 @@ cambia: lea     R_V.w,a1
         addq.w  #1,d3
         dbra    d5,.bf
         clr.w   R_V+v_inm.w
-        ; la tabla de nombres entera, a la vez que el desplazamiento nuevo
-        move.l  #R_NOM&$ffffff,d0
+        bsr.s   tabla
+        move.w  (sp)+,d1
+        move.w  R_V+v_falta.w,d0
+        sub.w   d1,d0
+        rts
+
+; la tabla de nombres del plano d7 entera, a la vez que el desplazamiento nuevo
+tabla:  move.l  #R_NOM&$ffffff,d0
         move.w  #VPLA,d1
         tst.w   d7
         beq.s   .a
@@ -1397,10 +1445,7 @@ cambia: lea     R_V.w,a1
         cmpa.w  R_V+v_cola.w,a0
         beq.s   .q
         move.b  #8,3(a0)                ; $800 palabras
-.q:     move.w  (sp)+,d1
-        move.w  R_V+v_falta.w,d0
-        sub.w   d1,d0
-        rts
+.q:     rts
 
 ; prepara punteros del plano d7 (0 = A = FG, 2 = B = BG)
 plano:  move.w  d7,R_V+v_plano.w
@@ -1418,6 +1463,8 @@ redibuja:
         clr.w   R_V+v_ver.w
         move.w  #1,R_V+v_inm.w
         moveq   #0,d0
+        move.l  d0,R_GUA
+        move.l  d0,R_GUA+4
         lea     R_RAN.w,a0
         move.w  #(R_FUN-R_RAN)/4-1,d1
         cmpi.w  #5,R_V+v_esc.w
@@ -1504,6 +1551,7 @@ mueve:  bsr     plano
         cmpi.w  #1,d0
         beq.s   .y
         bmi.s   .izq
+        bsr     suelta_gua
         ; una columna mas a la derecha, y se suelta la de la izquierda
         move.w  d1,d0
         addq.w  #1,d1
@@ -1512,7 +1560,8 @@ mueve:  bsr     plano
         move.w  d1,d2
         addi.w  #41,d2
         bra.s   .col
-.izq:   move.w  d1,d0
+.izq:   bsr     suelta_gua
+        move.w  d1,d0
         addi.w  #41,d0
         subq.w  #1,d1
         andi.w  #127,d1
@@ -1535,9 +1584,9 @@ mueve:  bsr     plano
         addi.w  #32,d0
         andi.w  #63,d0
         subi.w  #32,d0
-        beq.s   .fin
+        beq     .fin
         cmpi.w  #1,d0
-        beq.s   .fin
+        beq     .fin
         bmi.s   .arr
         move.w  d1,d0
         addq.w  #1,d1
@@ -1551,16 +1600,78 @@ mueve:  bsr     plano
         andi.w  #63,d1
         move.w  d1,v_fila(a1,d7.w)
 .fil:   andi.w  #63,d1
+        ; si arriba y abajo hay la misma pantalla, la fila que sale volvera a entrar tal cual: no se borra
+        lea     R_GUA,a0
+        lea     (a0,d7.w),a0
+        adda.w  d7,a0
+        bsr     iguales
+        sne     d4
+        andi.w  #31,d0
+        tst.b   d4
+        bne.s   .g5
+        move.l  (a0),d3
+        bset    d0,d3
+        move.w  d1,d2
+        andi.w  #31,d2
+        bclr    d2,d3
+        sne     d4                      ; ya estaba dibujada
+        move.l  d3,(a0)
+        tst.b   d4
+        bne     .y
+        bra.s   .g6
+.g5:    bsr     suelta_gua
         move.w  d7,-(sp)
         move.w  d1,-(sp)
         bsr     borra_fil
         move.w  (sp)+,d1
-        move.w  (sp),d7
-        bsr     dib_fila
-        bsr     sube_fila
         move.w  (sp)+,d7
-        bra.s   .y
+.g6:    move.w  d7,-(sp)
+        move.w  #1,R_V+v_t2.w           ; hay filas nuevas
+        bsr     dib_fila
+        tst.w   R_V+v_inm.w
+        bne.s   .nt
+        bsr     sube_fila
+.nt:    move.w  (sp)+,d7
+        bra     .y
 .fin:   rts
+
+; Z si en la ventana del plano d7 se ve lo mismo arriba que abajo (usa d3 y d4)
+iguales:
+        move.w  v_reg(a1,d7.w),d3
+        move.w  d3,d4
+        lsr.w   #8,d4
+        eor.w   d3,d4                   ; cuadrantes que cambian de arriba a abajo
+        move.w  v_colu(a1,d7.w),d3
+        cmpi.w  #64-42,d3
+        bls.s   .g1                     ; solo la mitad izquierda
+        cmpi.w  #64,d3
+        bcs.s   .g3
+        cmpi.w  #128-42,d3
+        bhi.s   .g3
+        andi.w  #$f0,d4
+        rts
+.g1:    andi.w  #$0f,d4
+        rts
+.g3:    andi.w  #$ff,d4
+        rts
+
+; borra las filas guardadas del plano d7 (conserva los registros)
+suelta_gua:
+        movem.l d0-d7/a0-a6,-(sp)
+        lea     R_GUA,a0
+        adda.w  d7,a0
+        adda.w  d7,a0
+        move.l  (a0),d3
+        beq.s   .fin
+        clr.l   (a0)
+        moveq   #31,d5
+.f:     btst    d5,d3
+        beq.s   .n
+        move.w  d5,d0
+        bsr.s   borra_fil
+.n:     dbra    d5,.f
+.fin:   movem.l (sp)+,d0-d7/a0-a6
+        rts
 
 ; suelta la columna d0 / la fila d0 del plano d7
 borra_col:
@@ -1926,7 +2037,8 @@ sucias: lea     R_V.w,a1
         tst.w   v_haysu(a1,d7.w)
         bne.s   .hay
         rts
-.hay:   bsr     plano
+.hay:   bsr     suelta_gua
+        bsr     plano
         lea     R_V.w,a1
         clr.w   v_haysu(a1,d7.w)
         lea     R_SUC.w,a2
@@ -2059,11 +2171,25 @@ colores:
         bsr     momento
         move.b  R_V+v_mom.w,d1
         move.b  d0,R_V+v_mom.w
-        move.w  d0,d2                   ; cada momento tiene sus 60 colores
+        bne.s   .mo
+        moveq   #0,d2                   ; jugando, los de su fase dentro de la ronda (1 | 2-4 | 5-7 | 8-10 | 11-13)
+        move.b  $ffffe126.w,d2
+        subq.w  #2,d2
+        bcs.s   .mo
+        divu    #3,d2
+        swap    d2
+        tst.w   d2
+        beq.s   .mo
+        addq.w  #3,d2
+        bra.s   .mo2
+.mo:    move.w  d0,d2                   ; cada momento tiene sus 60 colores
+.mo2:
+        move.w  d2,-(sp)
         lsl.w   #7,d2
-        lsl.w   #3,d0
-        sub.w   d0,d2
         adda.w  d2,a0
+        move.w  (sp)+,d2
+        lsl.w   #3,d2
+        suba.w  d2,a0
         moveq   #1,d7
         cmp.b   R_V+v_mom.w,d1
         bne.s   .t
@@ -2643,7 +2769,7 @@ un_sprite:
         cmpi.l  #NULT*16,d0
         bcc.s   .nap
         lsr.w   #3,d0
-        lea     R_ULT.w,a1
+        lea     R_ULT,a1
         move.w  R_V+v_cdro.w,(a1,d0.w)
 .nap:   move.w  4(a3),d2                ; volteos: bit 8 horizontal, bit 7 (paso negativo) vertical
         move.w  R_V+v_t1.w,d0
@@ -2772,7 +2898,7 @@ un_sprite:
         cmpi.l  #NULT*16,d0
         bcc.s   .sale
         lsr.w   #3,d0
-        lea     R_ULT.w,a1
+        lea     R_ULT,a1
         adda.w  d0,a1
         move.w  (a1),d0
         beq.s   .sale
@@ -2782,7 +2908,7 @@ un_sprite:
 .sale:  movem.l (sp)+,a3-a5
         rts
 ; que hay del plano A donde cae el sprite: d1 bit 15 = algo con prioridad en su mitad de abajo; d2 = casilla del centro
-tapa:   movem.l d0/d3/d6-d7/a1,-(sp)
+tapa:   movem.l d0/d3/d6/a1-a2,-(sp)
         move.w  R_V+v_t2.w,d0
         add.w   R_V+v_wx.w,d0
         move.w  d4,d3
@@ -2793,8 +2919,10 @@ tapa:   movem.l d0/d3/d6-d7/a1,-(sp)
         add.w   d3,d6
         lsr.w   #2,d0
         lsr.w   #2,d6
-        andi.w  #$7e,d0
-        andi.w  #$7e,d6
+        moveq   #$7e,d3
+        and.w   d3,d0
+        and.w   d3,d6
+        sub.w   d0,d6
         move.w  R_V+v_t1.w,d2
         add.w   R_V+v_wy.w,d2
         add.w   d5,d2
@@ -2802,20 +2930,26 @@ tapa:   movem.l d0/d3/d6-d7/a1,-(sp)
         move.w  d5,d3
         lsr.w   #2,d3
         moveq   #0,d1
-        moveq   #2,d7
-.a:     move.w  d2,-(sp)
+        lea     R_NOM,a1
+        rept    2
+        movea.w d2,a2
         lsl.w   #4,d2
         andi.w  #$f80,d2
-        lea     R_NOM,a1
-        adda.w  d2,a1
-        or.w    (a1,d0.w),d1
-        move.w  (a1,d6.w),d2
-        or.w    d2,d1
-        move.w  (sp)+,d2
+        add.w   d0,d2
+        or.w    (a1,d2.w),d1
+        add.w   d6,d2
+        or.w    (a1,d2.w),d1
+        move.w  a2,d2
         sub.w   d3,d2
-        dbra    d7,.a
-        move.w  (a1,d6.w),d2
-        movem.l (sp)+,d0/d3/d6-d7/a1
+        endr
+        lsl.w   #4,d2
+        andi.w  #$f80,d2
+        add.w   d0,d2
+        or.w    (a1,d2.w),d1
+        add.w   d6,d2
+        move.w  (a1,d2.w),d2
+        or.w    d2,d1
+        movem.l (sp)+,d0/d3/d6/a1-a2
         rts
 
 ; datos d0.l de d6 tiles: los busca en la VRAM o los manda -> d0 = primer tile, o -1 si no caben
@@ -3081,18 +3215,29 @@ g_cero0: movem.l d0-d1,-(sp)
         rts
 ; --- bucles del programa original que mas gastaban, con el mismo resultado
 ; $30C0: los 64 objetos activos
-g_objetos: move.l d0,-(sp)
-        moveq   #6,d0
-.a:     tst.b   (a6)
+g_objetos:
+        move.b  #6,$ffffe12c.w
+        tst.b   (a6)
+        bpl.s   .b
+.c:     move.l  2(a6),a0
+        jsr     (a0)
+        addq.b  #1,$ffffe12c.w          ; lo normal: el siguiente tambien esta vivo
+        lea     96(a6),a6
+        cmpi.b  #70,$ffffe12c.w         ; mas alla no hay objetos
+        bcc.s   .r
+        tst.b   (a6)
         bmi.s   .c
-.b:     tst.b   96(a6)
+.b:     move.l  d0,-(sp)                ; y si no, se busca de 3 en 3
+        moveq   #0,d0
+        move.b  $ffffe12c.w,d0
+.a:     tst.b   96(a6)
         bmi.s   .n1
         tst.b   192(a6)
         bmi.s   .n2
         tst.b   288(a6)
         bmi.s   .n3
-        lea     384(a6),a6
-        addq.w  #4,d0
+        lea     288(a6),a6
+        addq.w  #3,d0
         cmpi.w  #70,d0
         bcs.s   .a
         bra.s   .f
@@ -3104,24 +3249,17 @@ g_objetos: move.l d0,-(sp)
         bra.s   .n
 .n3:    lea     288(a6),a6
         addq.w  #3,d0
-.n:     cmpi.w  #70,d0                  ; mas alla no hay objetos
+.n:     cmpi.w  #70,d0
         bcc.s   .f
-.c:     move.b  d0,$ffffe12c.w
+        move.b  d0,$ffffe12c.w
         move.l  (sp)+,d0
-        move.l  2(a6),a0
-        jsr     (a0)
-        move.l  d0,-(sp)
-        moveq   #0,d0
-        move.b  $ffffe12c.w,d0
-        bra.s   .b
+        bra.s   .c
 .f:     move.b  #70,$ffffe12c.w
         move.l  (sp)+,d0
-        rts
+.r:     rts
 ; $26DA: ficha de un sprite de tamano normal. El original calcula ademas de donde leer el dibujo, que aqui no hace falta
-g_dib:  tst.b   R_MODO.w                ; paso que no se va a dibujar: si ya se veia, se da por visto
+g_dib:  tst.b   R_SIN                   ; paso que no se va a dibujar: si ya se veia, se da por visto
         beq.s   .0
-        tst.b   R_V+v_sal.w
-        bne.s   .0
         btst    #3,(a6)
         beq.s   .0
         rts
@@ -3173,10 +3311,8 @@ g_dib:  tst.b   R_MODO.w                ; paso que no se va a dibujar: si ya se 
         move.b  d7,d3
         moveq   #0,d6
         move.b  1(a6),d6
-        tst.b   R_MODO.w                ; paso que no se va a dibujar: no hace falta su ficha
-        beq.s   .5a
-        tst.b   R_V+v_sal.w
-        beq.s   .q
+        tst.b   R_SIN                   ; paso que no se va a dibujar: no hace falta su ficha
+        bne.s   .q
 .5a:    lsl.w   #4,d6
         add.w   $ffffe132.w,d6
         movea.w d6,a0
@@ -3228,10 +3364,14 @@ g_dib:  tst.b   R_MODO.w                ; paso que no se va a dibujar: si ya se 
         bra.s   .8
 .no:    jmp     $367c
 ; $1B1C2: en que zona del mapa esta el objeto. Lo normal (sigue dentro de la suya y es de las sencillas) se resuelve aqui
-g_zona: lea     $6b004,a0
-        move.w  $ffffe118.w,d0
+g_zona: move.w  $ffffe118.w,d0
+        movea.l R_ZTA,a0
+        cmp.w   R_ZCL,d0
+        beq.s   .tab
+        lea     $6b004,a0
         cmpi.w  #$401,d0
         beq     .orig
+        move.w  d0,R_ZCL
         move.w  d0,d1
         lsr.w   #8,d1
         add.b   d1,d0
@@ -3240,7 +3380,8 @@ g_zona: lea     $6b004,a0
         ext.w   d0
         add.w   d0,d0
         adda.w  (a0,d0.w),a0
-        moveq   #0,d6
+        move.l  a0,R_ZTA
+.tab:   moveq   #0,d6
         movea.l d6,a3
         move.b  $1b(a6),d6
         lsl.w   #4,d6
@@ -3248,7 +3389,7 @@ g_zona: lea     $6b004,a0
         adda.w  d6,a0
         move.w  8(a0),d5
         move.w  d5,d4
-        andi.w  #$1700,d4
+        andi.w  #$1000,d4               ; los demas tipos de zona dan aqui igual: el original pregunta por ellos y no mira la respuesta
         bne.s   .orig
         move.w  $20(a6),d0
         move.w  $24(a6),d1
@@ -3268,8 +3409,8 @@ g_zona: lea     $6b004,a0
         move.w  d1,d3
         andi.b  #$ec,$a(a6)
         or.b    d5,$a(a6)
-        lsr.w   #8,d5
-        andi.w  #15,d5
+        moveq   #15,d5
+        and.b   8(a0),d5
         moveq   #0,d4
         rts
 .orig:  lea     $6b004,a0
@@ -3277,8 +3418,17 @@ g_zona: lea     $6b004,a0
 ; $1B4AC: esta el punto d0,d1 en la zona a0?
 g_den:  move.b  8(a0),d5
         andi.w  #$17,d5
-        bne.s   .orig
-        move.w  (a0),d2
+        beq.s   .si
+        cmpi.w  #3,d5
+        bhi.s   .orig
+        subq.w  #1,d5
+        beq.s   .ori1
+        cmpa.w  #$ce40,a6               ; zonas 2 y 3: cerradas para los primeros objetos
+        bcs.s   .no
+        addq.w  #1,d5
+        add.w   d5,d5
+        add.w   d5,d5
+.si:    move.w  (a0),d2
         cmp.w   d2,d0
         bcs.s   .no
         add.w   4(a0),d2
@@ -3290,8 +3440,10 @@ g_den:  move.b  8(a0),d5
         add.w   6(a0),d3
         cmp.w   d3,d1
         bhi.s   .no
-        tst.w   d5
+        move.w  #0,ccr
         rts
+.ori1:  moveq   #1,d5
+        bra.s   .orig
 .no:    move.w  #1,ccr
         rts
 .orig:  move.w  d0,-(sp)
@@ -3436,10 +3588,8 @@ g_choque:
 g_vuelca: lea   $ffffdb00.w,a0
         movea.w $ffffe132.w,a2
         lea     $630(a2),a2
-        tst.b   R_MODO.w                ; paso que no se va a dibujar
+        tst.b   R_SIN                   ; paso que no se va a dibujar
         beq.s   .si
-        tst.b   R_V+v_sal.w
-        bne.s   .si
         st      (a2)
         rts
 .si:    move.w  a0,d3
@@ -3507,10 +3657,8 @@ g_cero: moveq   #0,d0
         jmp     $38c8
 ; $2C18: listas vacias
 g_listas:
-        tst.b   R_MODO.w                ; paso que no se va a dibujar
-        beq.s   .si
-        tst.b   R_V+v_sal.w
-        beq.s   .no
+        tst.b   R_SIN                   ; paso que no se va a dibujar
+        bne.s   .no
 .si:    lea     $ffffdb00.w,a0
         move.w  a0,d0
         addq.w  #2,d0
