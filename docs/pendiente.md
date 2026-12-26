@@ -1,12 +1,15 @@
 # Pendiente
 
-Lo que se sabe que falta o no es igual que en la placa, en la v13. Lo de arriba se nota más.
+Lo que se sabe que falta o no es igual que en la placa, en la v14. Lo de arriba se nota más.
 
 ## Se ve
-- **Baile especial:** en las fases 3, 6, 7, 8 y 10 el suelo no se oscurece como en la placa.
+- **Baile especial:** en las fases 3, 6, 7, 8, 10 y 11 el suelo no se oscurece como en la placa, y en la 11 faltan columnas de luz.
 - **Fase 10:** el 24 % de los cuadros tiene alguna línea llena de sprites (con Mega CD). Es la peor después del jefe.
 - **Jefe final (fase 13):** el cuerpo ya va en el plano A, pero patas, llamas y disparos siguen siendo sprites: entre el 32 y el 52 % de
   los cuadros tienen alguna línea llena, y todavía parpadea.
+- **Fase 12:** la araña pintada en el suelo del ascensor cambia de color en la placa y aquí no. Al soltar la última fila de casillas que las
+  tapan, el borde de una puerta puede asomar.
+- **Fases 11 a 13:** explosiones amarillas en vez de rosadas, soldados rojos anaranjados y suelos más verdosos.
 - **Fase 6:** los colores quedan algo más lejos de la placa que en la v12 (17,2 frente a 15,6 de error medio).
 - **Colores aproximados:** el suelo de la 3 sale ajedrezado en verde y rojo (es el color más cercano que hay) y el retrato del marcador, azulado.
 - **Viñetas:** algún cuadro negro suelto en las de la fase 2 y al empezar la 10, y un parpadeo de dos cuadros en las de la 13.

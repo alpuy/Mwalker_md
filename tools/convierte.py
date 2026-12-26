@@ -271,8 +271,9 @@ def convierte(dirb,usos,base,log=print):
             maps.append(M if k<5 else len(MP));MP.append((M,cs)) if k>4 else 0
         if k<5:
             T,maps,peor=cabe(T,maps,CF[GM]);MM=maps;maps=[S.pon(M.astype('>u2').tobytes()) for M in maps]
-            for M,a_ in zip(MM,maps):                                       # los codigos que no se usan dejan sitio para dibujos (celdas comprueba el limite por si acaso)
-                z_=np.flatnonzero(np.diff(np.concatenate([[1],(M!=0).astype(int),[1]])));S.hue+=[(a_+2*max(int(x),16),a_+2*int(y)) for x,y in zip(z_[::2],z_[1::2]) if y-x>=128]
+            for q_,(M,a_) in enumerate(zip(MM,maps)):                                       # los codigos que no se usan dejan sitio para dibujos (celdas comprueba el limite por si acaso)
+                oc_=M!=0;oc_[sorted(cod[1-q_])]=True;z_=np.flatnonzero(np.diff(np.concatenate([[1],oc_.astype(int),[1]])))  # ni los del otro plano: los fundidos copian pantallas de uno a otro
+                S.hue+=[(a_+2*max(int(x),16),a_+2*int(y)) for x,y in zip(z_[::2],z_[1::2]) if y-x>=128]
             if peor:log('escena %d: tiles casi iguales fundidos hasta caber en R_RAN, el peor con error %.1f por pixel'%(k,peor))
         assert len(T)<=MAXT
         for p in gs[k]:

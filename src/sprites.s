@@ -638,7 +638,7 @@ un_sprite:
         bne     .p2
 .cue:   bsr     tapa
         tst.w   d1
-        bmi.s   .p2
+        bmi     .p2
 .alto:  ori.w   #$8000,d3
         bra.s   .p2
 .cero:  cmpi.b  #178,15(a3)
@@ -679,12 +679,17 @@ un_sprite:
         bmi     .sale
         endif
 .vin:   bsr     mascara
-        bcs     .sale                   ; tan tapado que no caben las casillas
+        bcc.s   .p2
+        cmpi.b  #142,15(a3)             ; tan tapado que no caben las casillas. Una puerta sale igual: su hueco negro se ve mas que lo que asome
+        bne     .sale
         bra.s   .p2
 .mas:   cmpi.b  #105,15(a3)             ; lo de dentro de los ataudes: ya los tapa la prioridad del fondo
         beq.s   .p2
         bsr     mascara
 .p2:
+        if SUB
+        move.l  d0,R_V+v_cua.w
+        endif
         move.w  d0,d2                   ; casi siempre esta donde dice su pista
         lsr.w   #5,d2
         andi.w  #127,d2
@@ -709,10 +714,38 @@ un_sprite:
 .lento: movem.l d3-d7/a0,-(sp)
         bsr     en_vram                 ; d0 datos, d6 tiles -> d0 = tile o -1
         movem.l (sp)+,d3-d7/a0
+        if SUB
+        tst.w   d0
+        bpl.s   .p3
+        cmpi.w  #CUAJEF+1,R_V+v_cdro.w  ; la cupula del jefe se ve siempre: si no cabe con los colores nuevos, con los de antes
+        bne     .nov
+        move.l  R_V+v_cuk.w,d0
+        beq     .nov
+        andi.w  #$9fff,d3
+        or.w    R_V+v_cul.w,d3
+        move.w  #1,R_V+v_cuf.w
+        movem.l d3-d7/a0,-(sp)
+        bsr     en_vram
+        movem.l (sp)+,d3-d7/a0
+        endif
         tst.w   d0
         bmi     .nov
 .p3:
         or.w    d0,d3
+        if SUB
+        cmpi.w  #CUAJEF+1,R_V+v_cdro.w
+        bne.s   .ncu
+        move.w  d3,d0
+        andi.w  #$6000,d0
+        move.l  R_V+v_cua.w,d2
+        cmp.l   R_V+v_cuk.w,d2
+        beq.s   .ncu
+        tst.w   R_V+v_cuf.w             ; la de antes solo vale si no se acaba de usar en su lugar
+        bne.s   .ncu
+        move.l  d2,R_V+v_cuk.w
+        move.w  d0,R_V+v_cul.w
+.ncu:   clr.w   R_V+v_cuf.w
+        endif
         ; apunta el cuadro por si el siguiente no llega a tiempo
         move.l  a3,d0
         sub.l   8(sp),d0
@@ -1062,6 +1095,8 @@ en_vram:
         bls.s   .cabe
         cmpi.w  #5000,R_V+v_pres.w      ; el primero pasa siempre
         bcc.s   .cabe
+        cmpi.w  #CUAJEF+1,R_V+v_cdro.w  ; la cupula del jefe tampoco espera: al acabar un destello faltaria un cuadro entero
+        beq.s   .cabe
         moveq   #-1,d0
         rts
 .cabe:  move.w  d6,d5

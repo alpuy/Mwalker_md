@@ -49,6 +49,10 @@ v_jex   rs.w 1                  ; esquina de sus piezas dentro del dibujo
 v_jey   rs.w 1
 v_jeh   rs.l 1                  ; huella de las casillas que hay hechas
 v_masc  rs.w 1                  ; sprites que sobran para tapar con casillas
+v_cua   rs.l 1                  ; datos del dibujo de esta ficha; los de la cupula del jefe que se vio, su linea, y si se esta repitiendo
+v_cuk   rs.l 1
+v_cul   rs.w 1
+v_cuf   rs.w 1
 v_wx    rs.w 2
 v_wy    rs.w 2
 

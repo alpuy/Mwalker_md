@@ -2530,7 +2530,7 @@ colores:
  
         moveq   #2,d7
         cmpi.w  #5,R_V+v_esc.w
-        bcc.s   .r
+        bcc     .r
         bsr     momento
         lea     R_JUG,a1                ; hay fases que se juegan encima de las vinetas: la pantalla del centro no basta
         cmpi.b  #70,$ffffe12c.w         ; indice del bucle de objetos: llega a 70 si se esta jugando
@@ -2547,7 +2547,16 @@ colores:
         btst    #1,$ffffed42.w
         bne.s   .nj2
 .jue:   moveq   #0,d0
-.nj2:   move.b  R_V+v_mom.w,d1
+.nj2:   moveq   #0,d2                   ; las vinetas solo salen al empezar una ronda: en la 2a y la 3a fase, lo que parece salir de ellas es el
+        move.b  $ffffe126.w,d2          ; fundido desde la anterior
+        subq.w  #2,d2
+        bcs.s   .nj3
+        divu    #3,d2
+        swap    d2
+        tst.w   d2
+        beq.s   .nj3
+        moveq   #0,d0
+.nj3:   move.b  R_V+v_mom.w,d1
         tst.w   d0
         move.b  d0,R_V+v_mom.w
         bne.s   .mo
@@ -2559,6 +2568,11 @@ colores:
         swap    d2
         tst.w   d2
         beq.s   .mo
+        btst    #1,$ffffed42.w          ; mientras dura el fundido, los de la fase que se va
+        beq.s   .nof
+        subq.w  #1,d2
+        beq.s   .mo
+.nof:
         addq.w  #3,d2
         bra.s   .mo2
 .mo:    move.w  d0,d2                   ; cada momento tiene sus 60 colores

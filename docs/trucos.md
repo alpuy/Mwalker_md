@@ -113,3 +113,9 @@ A 60 imágenes por segundo hay unos **128.000 ciclos** de 68000 por refresco. Un
 - Un solo comando, sin compiladores: Python y un ensamblador propio.
 - Comprueba al construir todo lo que tiene límite (tamaño del motor, RAM, tiles por escena) y párate con un mensaje.
 - Guarda los símbolos: las pruebas leen variables por su nombre.
+
+## Cuidado al aprovechar huecos de las tablas
+Las tablas código -> casilla tienen tramos sin usar donde caben otros datos, pero hay que mirar los códigos de **los dos planos**: los fundidos entre
+fases copian pantallas de un plano al otro. Hasta la v13 solo se miraba el propio, y al pasar de la fase 11 a la 12 el suelo salía a cuadritos rosas.
+
+Además, durante el fundido siguen valiendo los colores de la fase que se va, y nunca los de las viñetas.
