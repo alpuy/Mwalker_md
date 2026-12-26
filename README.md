@@ -52,4 +52,5 @@ Probado en Genesis Plus GX. **No se ha probado en una consola real ni en un Mega
 - [Trucos](docs/trucos.md)
 - [Mega CD como coprocesador](docs/megacd.md)
 - [Direcciones de la placa y del programa](docs/placa.md)
-- [Pruebas](docs/pruebas.md)
+- [Pruebas](docs/pruebas.md), con la versión para elegir fase
+- [Pendiente](docs/pendiente.md)

@@ -216,6 +216,9 @@ arranca:
         move.w  #$e200,$ffffe130.w
         move.w  #$f400,$ffffe132.w
         lea     $ffffff00.w,sp
+        if PRU
+        jsr     pr_menu
+        endif
         move.w  #$8174,(a5)             ; interrupcion y DMA
         jmp     $4c0
 regs:   dc.w    $8004,$8134,$8200+(VPLA>>10),$8300,$8400+(VPLB>>13),$8500+(VSAT>>9),$8600,$8700,$8aff,$8b00,$8c81,$8d00+(VHSC>>10),$8f02,$9001,$9100,$9200
@@ -620,6 +623,9 @@ mandos: lea     $a10003,a0
 .fin:   moveq   #0,d1
 .listo: move.w  d1,R_V+v_mon.w
         move.b  d3,R_IO+9.w
+        if PRU
+        jmp     pr_vint
+        endif
         rts
 
 sonido: move.b  $ffffedfe.w,d0
@@ -3601,3 +3607,6 @@ g_estado:
         include "sonido.s"
         include "megacd.s"
         include "tablas.s"
+        if PRU
+        include "prueba.s"
+        endif

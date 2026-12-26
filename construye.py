@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""construye.py: python3 construye.py mwalk.zip [salida.md]
+"""construye.py: python3 construye.py mwalk.zip [salida.md] [--prueba]
 Convierte la ROM de la recreativa Michael Jackson's Moonwalker (Sega System 18, juego 'mwalk' de MAME) en una ROM de Mega Drive.
-Hace falta Python 3 con numpy (pip install numpy). La ROM original la pone quien lo usa: aqui no va nada del juego."""
+Hace falta Python 3 con numpy (pip install numpy). La ROM original la pone quien lo usa: aqui no va nada del juego.
+Con --prueba sale una version con menu para elegir la fase."""
 import sys,os,struct,pickle,hashlib,time
 H=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,H+'/tools')
 W=lambda *v:struct.pack('>%dH'%len(v),*[x&0xffff for x in v]);L=lambda *v:struct.pack('>%dI'%len(v),*[x&0xffffffff for x in v])
@@ -98,7 +99,7 @@ def cabecera(s,rom):
     im+=c('SEGA MEGA DRIVE ',16)+c('(C)     2026',16)+c('MOONWALKER ARCADE',48)+c('MOONWALKER ARCADE',48)+c('GM 00000000-00',14)+W(0)+c('J',16)+L(0,len(rom)-1,0xff0000,0xffffff)+c('',12)+c('',12)+c('',40)+c('JUE',16)
     im+=bytes(0x400-len(im));rom[:0x400]=im
     rom[0x18e:0x190]=W(sum(struct.unpack('>%dH'%((len(rom)-0x200)//2),rom[0x200:])))
-def main(z,sal,trab,log=print):
+def main(z,sal,trab,log=print,prueba=0):
     import extrae,convierte,asm68
     t0=time.time()
     if not os.path.exists(trab+'/cruda.bin'):extrae.main(z,trab);log('ROM leida y descifrada')
@@ -122,16 +123,19 @@ def main(z,sal,trab,log=print):
     if len(sub)>P['P_SEC']-0x3000:raise SystemExit('el programa del sub-CPU no cabe: %d'%len(sub))
     sub+=bytes(len(sub)%2);sym.update(P,SUB=0,d_sub=DATOS+len(dat),SUB_LAR=len(sub));dat+=sub
     log('sub-CPU: %d octetos, muestras %d; quedan %d en su RAM'%(len(sub),ck,0x80000-P['P_DAT']-ck));pickle.dump(_,open(trab+'/simsub.pkl','wb'))
+    sym['PRU']=prueba
     mot,s=asm68.ensambla(open(H+'/src/motor.s').read(),org=MOTOR,sym=sym,dirs=(H+'/src',trab),f='motor.s')
     if MOTOR+len(mot)>DATOS:raise SystemExit('el motor no cabe: %d'%len(mot))
     if s['v_total']>0x100:raise SystemExit('variables: %d'%s['v_total'])
     if s['s_fin']>0x800:raise SystemExit('variables de sonido: %d'%s['s_fin'])
     s={**sym,**s};parchea(im,s)
+    if prueba:im[0x1ac46:0x1ac4c]=b'\x4e\xb9'+L(s['pr_fase'])       # version de prueba: elegir fase
     rom=im+mot+bytes(DATOS-MOTOR-len(mot))+dat
     tam=0x400000
     if len(rom)>tam:raise SystemExit('no cabe en 4 MB: %d'%len(rom))
     log('motor %d octetos, total %d (quedan %d)'%(len(mot),len(rom),tam-len(rom)));rom+=b'\xff'*(tam-len(rom))
     cabecera(s,rom);open(sal,'wb').write(rom);pickle.dump(s,open(trab+'/simbolos.pkl','wb'));log('%s: %.0f s'%(sal,time.time()-t0))
 if __name__=='__main__':
-    if len(sys.argv)<2:raise SystemExit(__doc__)
-    main(sys.argv[1],sys.argv[2] if len(sys.argv)>2 else 'moonwalker.md',os.environ.get('MWTRAB',H+'/build'))
+    A=[a for a in sys.argv[1:] if a!='--prueba'];pr=len(A)<len(sys.argv)-1
+    if not A:raise SystemExit(__doc__)
+    main(A[0],A[1] if len(A)>1 else 'moonwalker_prueba.md' if pr else 'moonwalker.md',os.environ.get('MWTRAB',H+'/build'),prueba=int(pr))
