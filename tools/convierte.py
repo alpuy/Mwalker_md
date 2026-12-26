@@ -374,7 +374,7 @@ def convierte(dirb,usos,base,log=print):
         o=DO[k];i=0
         while i+1<len(o):
             m,g=min(((len(o[g][0])-len(o[i][0]))*(sale[k]+1)/((len(o[i][1])-len(o[g][1]))*32*n),g) for g in range(i+1,len(o)));pas.append((m,k,i,g));i=g
-    for m,k,i,g in sorted(pas,key=lambda x:x[0]):
+    for m,k,i,g in sorted(pas,key=lambda x:(x[0],x[1],x[2])):               # el orden de los empates, fijo: si no, cada compilacion sale distinta
         if tt<=tope:break
         if niv[k]==i:tt-=(len(DO[k][i][1])-len(DO[k][g][1]))*32*nve[k];niv[k]=g;D[k]=DO[k][g]
     log('sprites: %d octetos, %d en huecos, tope %d; quedan %d. Piezas +%.1f%%'%(T0,hue,tope,tt,100*sum(sale[k]*len(D[k][0]) for k in nve)/pz0-100));assert tt<=tope
